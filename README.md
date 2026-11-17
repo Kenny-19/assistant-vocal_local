@@ -23,6 +23,10 @@ audio (micro, mot d'activation, reconnaissance vocale) est en cours : voir
 [docs/PLAN.md](docs/PLAN.md). Les choix sont expliqués dans
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+![Architecture](docs/architecture.svg)
+
+![Fonctionnement d'une demande](docs/fonctionnement.svg)
+
 ## Prérequis
 
 macOS avec les outils en ligne de commande Xcode (`xcode-select --install`) :

@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="960" height="620" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#3a3a3a"/>
+    </marker>
+    <style>
+      .t  { font-size: 14px; font-weight: 700; fill: #1a1a1a; }
+      .d  { font-size: 12px; fill: #3a3a3a; }
+      .f  { font-size: 11px; fill: #6a6a6a; font-family: Menlo, Consolas, monospace; }
+      .g  { font-size: 13px; font-weight: 700; }
+      .todo { fill: #f5f5f4; stroke: #8a8a8a; stroke-width: 1.4; stroke-dasharray: 6 4; }
+      .done { fill: #e9f4ed; stroke: #2f7d4f; stroke-width: 1.6; }
+      .sys  { fill: #fdf0e3; stroke: #c26a1b; stroke-width: 1.6; }
+      .ar   { stroke: #3a3a3a; stroke-width: 1.6; fill: none; marker-end: url(#fl); }
+    </style>
+  </defs>
+
+  <rect width="960" height="620" fill="#ffffff"/>
+  <text x="20" y="34" font-size="20" font-weight="700" fill="#1a1a1a">Assistant vocal d'exécution local — architecture</text>
+  <text x="20" y="56" class="d">Flèches = flux de données · trait plein = fait et testé · pointillés = à faire</text>
+
+  <!-- ① Chaîne audio -->
+  <rect x="20" y="76" width="920" height="152" rx="10" fill="none" stroke="#8a8a8a" stroke-width="1.4" stroke-dasharray="6 4"/>
+  <text x="36" y="99" class="g" fill="#5a5a5a">① Chaîne audio — à faire  (src/audio/interfaces.hpp)</text>
+
+  <g>
+    <rect x="36"  y="114" width="156" height="94" rx="8" class="todo"/>
+    <text x="114" y="140" class="t" text-anchor="middle">Micro</text>
+    <text x="114" y="162" class="d" text-anchor="middle">CoreAudio · AudioQueue</text>
+    <text x="114" y="180" class="d" text-anchor="middle">framework macOS</text>
+
+    <rect x="219" y="114" width="156" height="94" rx="8" class="todo"/>
+    <text x="297" y="140" class="t" text-anchor="middle">AudioSource</text>
+    <text x="297" y="162" class="d" text-anchor="middle">PCM mono 16 kHz</text>
+    <text x="297" y="180" class="d" text-anchor="middle">float dans [-1, 1]</text>
+
+    <rect x="402" y="114" width="156" height="94" rx="8" class="todo"/>
+    <text x="480" y="140" class="t" text-anchor="middle">WakeWordDetector</text>
+    <text x="480" y="162" class="d" text-anchor="middle">« Kenny ? »</text>
+    <text x="480" y="180" class="d" text-anchor="middle">MFCC + DTW maison</text>
+
+    <rect x="585" y="114" width="156" height="94" rx="8" class="todo"/>
+    <text x="663" y="140" class="t" text-anchor="middle">VAD</text>
+    <text x="663" y="162" class="d" text-anchor="middle">début / fin de parole</text>
+    <text x="663" y="180" class="d" text-anchor="middle">énergie du signal</text>
+
+    <rect x="768" y="114" width="156" height="94" rx="8" class="todo"/>
+    <text x="846" y="140" class="t" text-anchor="middle">SpeechRecognizer</text>
+    <text x="846" y="162" class="d" text-anchor="middle">whisper.cpp</text>
+    <text x="846" y="180" class="d" text-anchor="middle">modèle local</text>
+
+    <line x1="192" y1="161" x2="217" y2="161" class="ar"/>
+    <line x1="375" y1="161" x2="400" y2="161" class="ar"/>
+    <line x1="558" y1="161" x2="583" y2="161" class="ar"/>
+    <line x1="741" y1="161" x2="766" y2="161" class="ar"/>
+  </g>
+
+  <!-- Texte vers le cœur -->
+  <path d="M846,208 V250 H136 V280" class="ar"/>
+  <rect x="300" y="240" width="380" height="20" fill="#ffffff"/>
+  <text x="490" y="255" class="d" text-anchor="middle">texte UTF-8 — ou tapé : --texte, mode interactif (main.cpp)</text>
+
+  <!-- ② Cœur -->
+  <rect x="20" y="282" width="920" height="190" rx="10" fill="none" stroke="#2f7d4f" stroke-width="1.6"/>
+  <text x="36" y="305" class="g" fill="#2f7d4f">② Cœur — fait, 21 tests  (src/core, src/system)</text>
+
+  <rect x="36" y="316" width="888" height="30" rx="6" fill="#d5ebdc" stroke="#2f7d4f" stroke-width="1"/>
+  <text x="480" y="336" class="d" text-anchor="middle"><tspan font-weight="700">Assistant::handle</tspan> (assistant.cpp) — enchaîne les étapes, s'arrête à la première erreur, renvoie un Report</text>
+
+  <g>
+    <rect x="36"  y="358" width="201" height="100" rx="8" class="done"/>
+    <text x="136" y="382" class="t" text-anchor="middle">normalize</text>
+    <text x="136" y="399" class="f" text-anchor="middle">text.cpp</text>
+    <text x="136" y="420" class="d" text-anchor="middle">« Ouvre Chrome, et… »</text>
+    <text x="136" y="438" class="d" text-anchor="middle">→ « ouvre chrome et… »</text>
+
+    <rect x="265" y="358" width="201" height="100" rx="8" class="done"/>
+    <text x="365" y="382" class="t" text-anchor="middle">parseIntent</text>
+    <text x="365" y="399" class="f" text-anchor="middle">intent.cpp</text>
+    <text x="365" y="420" class="d" text-anchor="middle">règles + liste blanche</text>
+    <text x="365" y="438" class="d" text-anchor="middle">→ Intent {type, app, query}</text>
+
+    <rect x="494" y="358" width="201" height="100" rx="8" class="done"/>
+    <text x="594" y="382" class="t" text-anchor="middle">planActions</text>
+    <text x="594" y="399" class="f" text-anchor="middle">planner.cpp · answers.cpp</text>
+    <text x="594" y="420" class="d" text-anchor="middle">fonction pure, rien n'est lancé</text>
+    <text x="594" y="438" class="d" text-anchor="middle">→ liste de Command {argv}</text>
+
+    <rect x="723" y="358" width="201" height="100" rx="8" class="done"/>
+    <text x="823" y="382" class="t" text-anchor="middle">CommandRunner</text>
+    <text x="823" y="399" class="f" text-anchor="middle">command_runner.cpp</text>
+    <text x="823" y="420" class="d" text-anchor="middle">interface : exécute</text>
+    <text x="823" y="438" class="d" text-anchor="middle">chaque Command</text>
+
+    <line x1="237" y1="408" x2="263" y2="408" class="ar"/>
+    <line x1="466" y1="408" x2="492" y2="408" class="ar"/>
+    <line x1="695" y1="408" x2="721" y2="408" class="ar"/>
+  </g>
+
+  <!-- ③ Exécution -->
+  <path d="M790,458 V490 H580 V522" class="ar"/>
+  <line x1="856" y1="458" x2="856" y2="522" class="ar"/>
+
+  <rect x="470" y="524" width="220" height="76" rx="8" class="done"/>
+  <text x="580" y="550" class="t" text-anchor="middle">SpawnRunner</text>
+  <text x="580" y="570" class="d" text-anchor="middle">posix_spawnp, sans shell</text>
+  <text x="580" y="588" class="d" text-anchor="middle">attend le code de sortie</text>
+
+  <rect x="710" y="524" width="214" height="76" rx="8" class="done"/>
+  <text x="817" y="550" class="t" text-anchor="middle">DryRunRunner</text>
+  <text x="817" y="570" class="d" text-anchor="middle">--simulation et tests :</text>
+  <text x="817" y="588" class="d" text-anchor="middle">affiche, n'exécute rien</text>
+
+  <line x1="470" y1="562" x2="438" y2="562" class="ar"/>
+  <rect x="36" y="524" width="400" height="76" rx="8" class="sys"/>
+  <text x="52" y="548" class="t" fill="#8a4512">③ macOS</text>
+  <text x="52" y="569" class="f" fill="#5a3410">open -a 'Google Chrome' https://…?q=…</text>
+  <text x="52" y="588" class="f" fill="#5a3410">say -v Thomas 'Le F.C. Barcelone…'</text>
+</svg>

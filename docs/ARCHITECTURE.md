@@ -2,6 +2,9 @@
 
 ## Vue d'ensemble
 
+Schémas : [architecture](architecture.svg) (les modules) et
+[fonctionnement](fonctionnement.svg) (une demande, étape par étape, et les erreurs).
+
 ```
             ┌──────────────── chaîne audio (à faire) ────────────────┐
  micro ──►  AudioSource ──► WakeWordDetector ──► VAD ──► SpeechRecognizer
