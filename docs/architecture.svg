@@ -17,37 +17,37 @@
 
   <rect width="960" height="620" fill="#ffffff"/>
   <text x="20" y="34" font-size="20" font-weight="700" fill="#1a1a1a">Assistant vocal d'exécution local — architecture</text>
-  <text x="20" y="56" class="d">Flèches = flux de données · trait plein = fait et testé · pointillés = à faire</text>
+  <text x="20" y="56" class="d">Flèches = flux de données · vert = C++ portable et testé · orange = lié à macOS</text>
 
   <!-- ① Chaîne audio -->
-  <rect x="20" y="76" width="920" height="152" rx="10" fill="none" stroke="#8a8a8a" stroke-width="1.4" stroke-dasharray="6 4"/>
-  <text x="36" y="99" class="g" fill="#5a5a5a">① Chaîne audio — à faire  (src/audio/interfaces.hpp)</text>
+  <rect x="20" y="76" width="920" height="152" rx="10" fill="none" stroke="#2f7d4f" stroke-width="1.6"/>
+  <text x="36" y="99" class="g" fill="#2f7d4f">① Chaîne audio — faite  (src/dsp, src/audio)</text>
 
   <g>
-    <rect x="36"  y="114" width="156" height="94" rx="8" class="todo"/>
+    <rect x="36"  y="114" width="156" height="94" rx="8" class="sys"/>
     <text x="114" y="140" class="t" text-anchor="middle">Micro</text>
-    <text x="114" y="162" class="d" text-anchor="middle">CoreAudio · AudioQueue</text>
-    <text x="114" y="180" class="d" text-anchor="middle">framework macOS</text>
+    <text x="114" y="162" class="d" text-anchor="middle">AVAudioEngine</text>
+    <text x="114" y="180" class="f" text-anchor="middle">mac_voice.mm</text>
 
-    <rect x="219" y="114" width="156" height="94" rx="8" class="todo"/>
-    <text x="297" y="140" class="t" text-anchor="middle">AudioSource</text>
+    <rect x="219" y="114" width="156" height="94" rx="8" class="sys"/>
+    <text x="297" y="140" class="t" text-anchor="middle">Conversion</text>
     <text x="297" y="162" class="d" text-anchor="middle">PCM mono 16 kHz</text>
-    <text x="297" y="180" class="d" text-anchor="middle">float dans [-1, 1]</text>
+    <text x="297" y="180" class="d" text-anchor="middle">thread audio : copie seule</text>
 
-    <rect x="402" y="114" width="156" height="94" rx="8" class="todo"/>
+    <rect x="402" y="114" width="156" height="94" rx="8" class="done"/>
     <text x="480" y="140" class="t" text-anchor="middle">WakeWordDetector</text>
     <text x="480" y="162" class="d" text-anchor="middle">« Kenny ? »</text>
-    <text x="480" y="180" class="d" text-anchor="middle">MFCC + DTW maison</text>
+    <text x="480" y="180" class="d" text-anchor="middle">MFCC + DTW en C++</text>
 
-    <rect x="585" y="114" width="156" height="94" rx="8" class="todo"/>
-    <text x="663" y="140" class="t" text-anchor="middle">VAD</text>
-    <text x="663" y="162" class="d" text-anchor="middle">début / fin de parole</text>
-    <text x="663" y="180" class="d" text-anchor="middle">énergie du signal</text>
+    <rect x="585" y="114" width="156" height="94" rx="8" class="done"/>
+    <text x="663" y="140" class="t" text-anchor="middle">Endpointer</text>
+    <text x="663" y="162" class="d" text-anchor="middle">fin de la demande</text>
+    <text x="663" y="180" class="d" text-anchor="middle">bruit de fond adaptatif</text>
 
-    <rect x="768" y="114" width="156" height="94" rx="8" class="todo"/>
-    <text x="846" y="140" class="t" text-anchor="middle">SpeechRecognizer</text>
-    <text x="846" y="162" class="d" text-anchor="middle">whisper.cpp</text>
-    <text x="846" y="180" class="d" text-anchor="middle">modèle local</text>
+    <rect x="768" y="114" width="156" height="94" rx="8" class="sys"/>
+    <text x="846" y="140" class="t" text-anchor="middle">Apple Speech</text>
+    <text x="846" y="162" class="d" text-anchor="middle">transcription FR</text>
+    <text x="846" y="180" class="d" text-anchor="middle">locale si dictée installée</text>
 
     <line x1="192" y1="161" x2="217" y2="161" class="ar"/>
     <line x1="375" y1="161" x2="400" y2="161" class="ar"/>
@@ -62,7 +62,7 @@
 
   <!-- ② Cœur -->
   <rect x="20" y="282" width="920" height="190" rx="10" fill="none" stroke="#2f7d4f" stroke-width="1.6"/>
-  <text x="36" y="305" class="g" fill="#2f7d4f">② Cœur — fait, 21 tests  (src/core, src/system)</text>
+  <text x="36" y="305" class="g" fill="#2f7d4f">② Cœur — fait  (src/core, src/system) · 39 tests au total</text>
 
   <rect x="36" y="316" width="888" height="30" rx="6" fill="#d5ebdc" stroke="#2f7d4f" stroke-width="1"/>
   <text x="480" y="336" class="d" text-anchor="middle"><tspan font-weight="700">Assistant::handle</tspan> (assistant.cpp) — enchaîne les étapes, s'arrête à la première erreur, renvoie un Report</text>
@@ -114,6 +114,6 @@
   <line x1="470" y1="562" x2="438" y2="562" class="ar"/>
   <rect x="36" y="524" width="400" height="76" rx="8" class="sys"/>
   <text x="52" y="548" class="t" fill="#8a4512">③ macOS</text>
-  <text x="52" y="569" class="f" fill="#5a3410">open -a 'Google Chrome' https://…?q=…</text>
-  <text x="52" y="588" class="f" fill="#5a3410">say -v Thomas 'Le F.C. Barcelone…'</text>
+  <text x="52" y="569" class="f" fill="#5a3410">/usr/bin/open -a 'Google Chrome' https://…</text>
+  <text x="52" y="588" class="f" fill="#5a3410">/usr/bin/say -v Thomas 'Le F.C. Barcelone…'</text>
 </svg>

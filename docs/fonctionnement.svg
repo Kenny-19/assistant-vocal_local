@@ -19,29 +19,29 @@
 
   <rect width="960" height="560" fill="#ffffff"/>
   <text x="20" y="34" font-size="20" font-weight="700" fill="#1a1a1a">Fonctionnement — une demande, de la voix à l'action</text>
-  <text x="20" y="56" class="d">Exemple : la démo « meilleure équipe du monde » · trait plein = fait · pointillés = à faire</text>
+  <text x="20" y="56" class="d">Exemple : la démo « meilleure équipe du monde » · toutes les étapes sont faites</text>
 
   <!-- Étapes -->
   <g>
-    <rect x="36"  y="76" width="138" height="72" rx="8" class="todo"/>
+    <rect x="36"  y="76" width="138" height="72" rx="8" class="done"/>
     <text x="105" y="96"  class="n" text-anchor="middle">1</text>
     <text x="105" y="116" class="t" text-anchor="middle">Veille</text>
-    <text x="105" y="135" class="d" text-anchor="middle">écoute en continu</text>
+    <text x="105" y="135" class="d" text-anchor="middle">0,8 % d'un cœur</text>
 
-    <rect x="186" y="76" width="138" height="72" rx="8" class="todo"/>
+    <rect x="186" y="76" width="138" height="72" rx="8" class="done"/>
     <text x="255" y="96"  class="n" text-anchor="middle">2</text>
     <text x="255" y="116" class="t" text-anchor="middle">Réveil</text>
     <text x="255" y="135" class="d" text-anchor="middle">« Kenny ? » détecté</text>
 
-    <rect x="336" y="76" width="138" height="72" rx="8" class="todo"/>
+    <rect x="336" y="76" width="138" height="72" rx="8" class="done"/>
     <text x="405" y="96"  class="n" text-anchor="middle">3</text>
     <text x="405" y="116" class="t" text-anchor="middle">Écoute</text>
     <text x="405" y="135" class="d" text-anchor="middle">jusqu'au silence</text>
 
-    <rect x="486" y="76" width="138" height="72" rx="8" class="todo"/>
+    <rect x="486" y="76" width="138" height="72" rx="8" class="done"/>
     <text x="555" y="96"  class="n" text-anchor="middle">4</text>
     <text x="555" y="116" class="t" text-anchor="middle">Transcription</text>
-    <text x="555" y="135" class="d" text-anchor="middle">whisper.cpp</text>
+    <text x="555" y="135" class="d" text-anchor="middle">Apple Speech</text>
 
     <rect x="636" y="76" width="138" height="72" rx="8" class="done"/>
     <text x="705" y="96"  class="n" text-anchor="middle">5</text>
@@ -72,20 +72,20 @@
     <rect x="36"  y="168" width="138" height="132" rx="6" class="card"/>
     <text x="46" y="190" class="d">trames de 25 ms,</text>
     <text x="46" y="208" class="d">toutes les 10 ms</text>
-    <text x="46" y="226" class="d">→ 13 coefficients</text>
+    <text x="46" y="226" class="d">→ 12 coefficients</text>
     <text x="46" y="244" class="d">MFCC par trame</text>
 
     <rect x="186" y="168" width="138" height="132" rx="6" class="card"/>
     <text x="196" y="190" class="d">distance DTW aux</text>
     <text x="196" y="208" class="d">gabarits « Kenny »</text>
-    <text x="196" y="226" class="d">&lt; seuil → déclenche</text>
-    <text x="196" y="244" class="d">+ bip sonore</text>
+    <text x="196" y="226" class="d">&lt; seuil calibré</text>
+    <text x="196" y="244" class="d">→ bip sonore</text>
 
     <rect x="336" y="168" width="138" height="132" rx="6" class="card"/>
     <text x="346" y="190" class="d">tampon audio</text>
-    <text x="346" y="208" class="d">VAD : fin après</text>
-    <text x="346" y="226" class="d">~0,8 s de silence</text>
-    <text x="346" y="244" class="d">(durée max bornée)</text>
+    <text x="346" y="208" class="d">fin après 0,8 s</text>
+    <text x="346" y="226" class="d">sous bruit + 10 dB</text>
+    <text x="346" y="244" class="d">(max 8 s)</text>
 
     <rect x="486" y="168" width="138" height="132" rx="6" class="card"/>
     <text x="496" y="190" class="c">"Ouvre Chrome</text>
@@ -130,19 +130,19 @@
     <text x="274" y="458" class="d">→ arrêt du plan, message</text>
     <text x="274" y="476" class="d">→ code de sortie 1   (fait)</text>
 
-    <rect x="488" y="398" width="210" height="96" rx="8" class="err" stroke-dasharray="6 4"/>
+    <rect x="488" y="398" width="210" height="96" rx="8" class="err"/>
     <text x="500" y="420" class="t">Silence après « Kenny »</text>
     <text x="500" y="440" class="d">ou parole inintelligible</text>
     <text x="500" y="458" class="d">→ retour en veille</text>
-    <text x="500" y="476" class="d">(à faire)</text>
+    <text x="500" y="476" class="d">(fait, délai 5 s)</text>
 
-    <rect x="714" y="398" width="210" height="96" rx="8" class="err" stroke-dasharray="6 4"/>
-    <text x="726" y="420" class="t">Micro refusé, modèle absent</text>
-    <text x="726" y="440" class="d">→ message clair au démarrage</text>
-    <text x="726" y="458" class="d">→ repli : mode --texte</text>
-    <text x="726" y="476" class="d">(à faire)</text>
+    <rect x="714" y="398" width="210" height="96" rx="8" class="err"/>
+    <text x="726" y="420" class="t">Micro refusé, dictée absente</text>
+    <text x="726" y="440" class="d">→ message : quoi régler</text>
+    <text x="726" y="458" class="d">→ repli : --texte, sans modèles</text>
+    <text x="726" y="476" class="d">(fait)</text>
   </g>
 
   <text x="20" y="530" class="d">Sécurité : la phrase transcrite n'atteint jamais un shell. Elle devient au plus un argument (encodé dans l'URL)</text>
-  <text x="20" y="548" class="d">d'une commande choisie dans une liste blanche (open, say).</text>
+  <text x="20" y="548" class="d">d'une commande choisie dans une liste blanche (open, say, mkdir).</text>
 </svg>

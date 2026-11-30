@@ -11,6 +11,9 @@ namespace av {
 enum class IntentType {
     OpenApp,    // « ouvre Safari »
     WebSearch,  // « ouvre Chrome et cherche X », « cherche X »
+    OpenDocuments,   // « ouvre Documents »
+    CreateFolder,    // « crée un dossier appelé X dedans »
+    OpenLastFolder,  // « ouvre-le » : dernier dossier ouvert ou créé
     Unknown,    // non compris : `reason` explique pourquoi
 };
 
@@ -18,6 +21,7 @@ struct Intent {
     IntentType type = IntentType::Unknown;
     std::string app;     // nom macOS de l'application (« Google Chrome »)
     std::string query;   // requête de recherche (WebSearch)
+    std::string folderName;  // nom du dossier à créer (casse et accents conservés)
     std::string reason;  // message d'erreur lisible (Unknown)
 };
 

@@ -5,3 +5,7 @@ build-asan/
 *.a
 .vscode/
 .idea/
+
+# Enregistrements de voix (personnels) et audio de démo régénérable.
+modeles/
+demo/

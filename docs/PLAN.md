@@ -1,28 +1,42 @@
-# Plan de travail jusqu'au mardi 1er décembre 2026, 23 h 59 (Lubumbashi)
+# Plan et état au lundi 30 novembre 2026
 
-Principe : à la fin de chaque étape, quelque chose de démontrable et testé.
-Si le temps manque, on coupe par le bas du tableau, jamais la démo.
+Échéance : mardi 1er décembre 2026, 23 h 59 (heure de Lubumbashi).
 
-| Dates | Étape | Livrable | À comprendre pour la défense |
-|---|---|---|---|
-| mar. 17 nov. | **Squelette** (fait) | Chaîne texte → action, 21 tests, `make asan` | Injection de dépendance, argv vs shell |
-| mer. 18 – jeu. 19 nov. | **Audio** | Lecteur WAV maison, capture micro CoreAudio (AudioQueue), `--enregistrer`, détection de parole par énergie (VAD) | Échantillonnage 16 kHz, PCM, tampons circulaires, rappel temps réel |
-| ven. 20 – lun. 23 nov. | **Mot d'activation** | FFT radix-2, MFCC (Hamming, 26 filtres Mel, DCT, 13 coeff.), DTW avec bande Sakoe-Chiba ; 8 gabarits « Kenny » ; seuil calibré | Complexité O(N log N) de la FFT, O(N·M) du DTW et gain de la bande |
-| | *Benchmarks* | Temps par trame vs budget temps réel (10 ms), DTW plein vs bande, taux de faux positifs / négatifs | Méthodologie de mesure (répétitions, médiane) |
-| mar. 24 – jeu. 26 nov. | **whisper.cpp** | ⚠️ téléchargements à valider ; `WhisperRecognizer`, choix `tiny` / `base` par la latence mesurée | Pourquoi un modèle local, quantification |
-| ven. 27 – sam. 28 nov. | **Boucle complète** | micro → réveil → bip → écoute → exécution ; erreurs : micro refusé, modèle absent, silence, Chrome absent | Machine à états de l'assistant |
-| dim. 29 nov. | **Démo reproductible** | WAV de démo + script ; mode `--simulation` ; limites connues | |
-| lun. 30 nov. | **Documentation et répétition** | README final, schémas, usage de l'IA, répétition de la défense | Tout |
-| mar. 1er déc. | **Marge et rendu** | Gel du code, dernier `make test`, rendu avant 23 h 59 | |
+## Fait
 
-## Téléchargements prévus (rien n'est fait sans accord)
-1. **cmake** : `python3 -m pip install --user cmake` (~30-50 Mo) ou image officielle de cmake.org.
-2. **whisper.cpp** : sources épinglées sur une version publiée (quelques Mo).
-3. **Modèle** : `ggml-base` (~150 Mo) ou version quantifiée (~60 Mo) ; `tiny` (~75 Mo) en repli.
+| Étape | État |
+|---|---|
+| Squelette : texte → intention → exécution sans shell | ✓ |
+| Lecture et écriture WAV | ✓ |
+| FFT, MFCC, DTW, VAD adaptative, avec tests | ✓ |
+| Détecteur « Kenny » en flux, calibrage, évaluation | ✓ 13 sur 13 en mono-locuteur (démo) |
+| Benchmarks (`make bench`) | ✓ 0,76 % d'un cœur |
+| Micro (AVAudioEngine, 16 kHz), enregistrement des modèles | ✓ capture vérifiée |
+| Boucle « Kenny ? » → bip → demande → action | ✓ code écrit ; à essayer à voix haute |
+| Commandes sur les dossiers (Documents, créer, « ouvre-le ») | ✓ |
+| whisper.cpp | ✗ remplacé par Apple Speech (voir ARCHITECTURE D3) |
 
-Disque libre constaté : ~12 Go, suffisant.
+## Reste à faire (mardi 1er décembre), par Kenny
 
-## Ce que Kenny écrit lui-même (suggestion)
-Pour pouvoir tout défendre : le DTW et le calcul des MFCC sont les meilleurs
-candidats à écrire soi-même, guidé et relu ; ce sont les parties les plus
-probablement questionnées.
+1. **Matin :** activer la dictée française (Réglages › Clavier › Dictée), monter
+   le son, puis :
+   - enregistrer 6 modèles, 4 positifs et 4 négatifs ;
+   - lancer `--calibrer` ;
+   - noter les chiffres dans le README (section « Résultats mesurés »).
+2. **Midi :** répéter la démo (`--micro --modeles modeles`) dans la salle de
+   présentation. En cas de bruit, réenregistrer les modèles sur place.
+3. **Après-midi :** relire chaque fichier et compléter la section « Usage de
+   l'IA ». Préparer les réponses aux questions probables (ci-dessous).
+4. **Avant 23 h 59 :** `make clean && make test && make demo`, dernier commit,
+   push.
+
+## Questions probables en défense
+
+- Pourquoi la FFT est-elle en O(N log N) ? Que fait la permutation bit-reversal ?
+- Pourquoi l'échelle Mel ? Pourquoi écarter c0 ? Que corrige la CMN ?
+- Écrire la récurrence du DTW. Que gagne la bande, et que risque-t-on avec une
+  bande trop étroite ?
+- Comment le seuil est-il choisi ? Que se passe-t-il avec une autre voix ?
+- Pourquoi `posix_spawnp` et pas `system()` ? Pourquoi des chemins absolus ?
+- Pourquoi le thread audio ne fait-il aucun calcul ?
+- Pourquoi Apple Speech et pas whisper.cpp ? Qu'est-ce qui reste local ?

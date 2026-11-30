@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.kenny.assistant</string>
+  <key>CFBundleName</key><string>Assistant Kenny</string>
+  <key>NSMicrophoneUsageDescription</key><string>Écouter tes commandes vocales pendant la session Kenny.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Transcrire tes commandes en français sur ce Mac.</string>
+</dict>
+</plist>

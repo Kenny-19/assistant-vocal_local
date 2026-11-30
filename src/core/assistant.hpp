@@ -5,6 +5,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/intent.hpp"
@@ -20,11 +21,15 @@ struct Report {
 
 class Assistant {
 public:
-    explicit Assistant(CommandRunner& runner) : runner_(runner) {}
+    explicit Assistant(CommandRunner& runner, std::string documents = {})
+        : runner_(runner), documents_(std::move(documents)) {}
     Report handle(std::string_view utterance);
 
 private:
     CommandRunner& runner_;
+    std::string documents_;
+    std::string currentFolder_;
+    std::string lastFolder_;
 };
 
 }  // namespace av

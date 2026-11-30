@@ -36,9 +36,9 @@ TEST(plan_recherche_demo_avec_reponse_vocale) {
     const auto plan = av::planActions(i);
     CHECK_EQ(plan.size(), std::size_t{2});
     CHECK_EQ(join(argvOf(plan.at(0))),
-             std::string("[open][-a][Google Chrome]"
+             std::string("[/usr/bin/open][-a][Google Chrome]"
                          "[https://www.google.com/search?q=la%20meilleure%20equipe%20du%20monde]"));
-    CHECK_EQ(plan.at(1).argv.at(0), std::string("say"));
+    CHECK_EQ(plan.at(1).argv.at(0), std::string("/usr/bin/say"));
     CHECK(plan.at(1).argv.back().find("Barcelone") != std::string::npos);
 }
 
@@ -58,7 +58,7 @@ TEST(plan_inconnu_previent_a_voix_haute) {
     i.reason = "Je n'ai pas compris.";
     const auto plan = av::planActions(i);
     CHECK_EQ(plan.size(), std::size_t{1});
-    CHECK_EQ(plan.at(0).argv.at(0), std::string("say"));
+    CHECK_EQ(plan.at(0).argv.at(0), std::string("/usr/bin/say"));
 }
 
 TEST(assistant_bout_en_bout_simulation) {

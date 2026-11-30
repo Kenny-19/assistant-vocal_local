@@ -15,13 +15,15 @@
 namespace av {
 
 struct Command {
-    std::vector<std::string> argv;  // argv[0] = programme (cherché dans le PATH)
+    std::vector<std::string> argv;  // argv[0] = chemin absolu du programme (pas de PATH)
     std::string description;        // pour les journaux et le mode simulation
 };
 
 // Voix française de macOS utilisée par `say`.
 inline constexpr const char* kVoice = "Thomas";
 
-std::vector<Command> planActions(const Intent& intent);
+// `folderPath` : chemin absolu résolu par l'Assistant pour les intentions
+// sur les dossiers (OpenDocuments, OpenLastFolder, CreateFolder).
+std::vector<Command> planActions(const Intent& intent, const std::string& folderPath = {});
 
 }  // namespace av
