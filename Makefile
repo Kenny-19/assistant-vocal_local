@@ -74,6 +74,7 @@ bench: $(BUILD)/run-bench
 demo: $(BUILD)/assistant
 	./scripts/generer_audio_demo.sh
 	./$(BUILD)/assistant --modeles demo/modeles --calibrer demo/test
+	./$(BUILD)/assistant --modeles demo/modeles --algo fenetres --calibrer demo/test
 	-./$(BUILD)/assistant --modeles demo/modeles --evaluer demo/test-autres-voix
 
 # Build séparé pour ne pas mélanger objets instrumentés et normaux.

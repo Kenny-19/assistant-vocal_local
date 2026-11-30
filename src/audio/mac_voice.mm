@@ -150,7 +150,7 @@ struct VoiceSession::Impl {
     SFSpeechRecognizer* recognizer = nil;
     Microphone mic;
     dsp::Mfcc mfcc;
-    std::unique_ptr<DtwWakeWordDetector> detector;
+    std::unique_ptr<ScoringWakeDetector> detector;
     dsp::Endpointer endpointer;
     dsp::NoiseFloor noise;
     SFSpeechAudioBufferRecognitionRequest* request = nil;
@@ -180,11 +180,13 @@ struct VoiceSession::Impl {
         status.templates = 0;
         try {
             WakeWordConfig config;
-            config.threshold = loadThreshold(options.modelsDir, config.threshold);
+            config.algorithm = options.algorithm;
+            if (config.algorithm == WakeAlgorithm::Sliding) config.threshold = 1.5f;
+            config.threshold = loadThreshold(options.modelsDir, config.algorithm, config.threshold);
             auto templates = loadTemplates(options.modelsDir, mfcc);
             status.templates = templates.size();
             status.threshold = config.threshold;
-            detector = std::make_unique<DtwWakeWordDetector>(std::move(templates), config);
+            detector = makeDetector(std::move(templates), config);
             status.acoustic = true;
         } catch (const std::exception& e) {
             detector.reset();
@@ -242,6 +244,8 @@ VoiceSession::VoiceSession(VoiceOptions options) : impl_(std::make_unique<Impl>(
 VoiceSession::~VoiceSession() { stop(); }
 
 const VoiceStatus& VoiceSession::status() const { return impl_->status; }
+
+const ScoringWakeDetector* VoiceSession::detector() const { return impl_->detector.get(); }
 
 void VoiceSession::start() {
     Impl& s = *impl_;

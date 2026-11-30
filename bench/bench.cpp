@@ -18,6 +18,7 @@
 #include "dsp/dtw.hpp"
 #include "dsp/fft.hpp"
 #include "dsp/mfcc.hpp"
+#include "dsp/stream_dtw.hpp"
 
 namespace {
 
@@ -81,6 +82,15 @@ int main() {
         const double dftNs = medianNs([&] { gSink = gSink + av::dsp::naiveDft(input)[3].real(); }, 5, 3);
         std::printf("FFT 512 points        : %9.1f µs   (DFT naïve : %9.1f µs, ×%.0f plus rapide)\n",
                     fftNs / 1000, dftNs / 1000, dftNs / fftNs);
+
+        // FFT réelle : même résultat (N/2+1 fréquences) via une FFT complexe de 256 points.
+        std::vector<float> real(512);
+        for (std::size_t i = 0; i < real.size(); ++i) real[i] = input[i].real();
+        std::vector<std::complex<float>> spectrum(257);
+        const av::dsp::RealFft rfft(512);
+        const double realNs = medianNs([&] { rfft.transform(real.data(), spectrum.data()); gSink = gSink + spectrum[3].real(); }, 15, 2000);
+        std::printf("FFT réelle 512 points : %9.1f µs   (×%.1f plus rapide que la FFT complexe)\n",
+                    realNs / 1000, fftNs / realNs);
     }
 
     // 2. MFCC : coût d'une trame ; une trame arrive toutes les 10 ms.
@@ -107,21 +117,40 @@ int main() {
         std::printf("DTW 60×70, bande ±15  : %9.1f µs   (×%.1f plus rapide)\n", band / 1000, full / band);
     }
 
-    // 4. Détecteur complet : 6 gabarits, 3 échelles, évaluation toutes les 50 ms.
+    // 4. Détecteur complet : 6 gabarits, 10 s d'audio, pire cas (ne déclenche
+    //    jamais). MFCC communs aux deux ; seule la comparaison diffère.
     {
-        const av::dsp::Mfcc mfcc;
         std::vector<av::dsp::FeatureMatrix> templates;
         for (unsigned s = 0; s < 6; ++s) templates.push_back(randomFeatures(55 + 3 * s, 10 + s));
-        av::WakeWordConfig config;
-        config.threshold = 0.0f;  // ne déclenche jamais : on mesure le pire cas
         const auto audio = speechLike(10.0, 5);
-        const double ns = medianNs([&] {
-            av::DtwWakeWordDetector detector(templates, config);
-            for (std::size_t i = 0; i < audio.size(); i += 160) detector.feed(&audio[i], 160);
-            gSink = gSink + detector.bestDistance();
-        }, 7, 1);
-        std::printf("Détecteur, 10 s audio : %9.1f ms   (%.2f %% d'un cœur ; facteur temps réel ×%.0f)\n",
-                    ns / 1e6, ns / 1e6 / 10000 * 100, 10000 / (ns / 1e6));
+        auto run = [&](av::WakeAlgorithm algorithm) {
+            av::WakeWordConfig config;
+            config.algorithm = algorithm;
+            config.threshold = 0.0f;
+            return medianNs([&] {
+                const auto detector = av::makeDetector(templates, config);
+                for (std::size_t i = 0; i < audio.size(); i += 160) detector->feed(&audio[i], 160);
+                gSink = gSink + detector->bestDistance();
+            }, 7, 1);
+        };
+        const double sliding = run(av::WakeAlgorithm::Sliding);
+        const double streaming = run(av::WakeAlgorithm::Streaming);
+        std::printf("Détecteur v1 fenêtres : %9.1f ms / 10 s  (%.2f %% d'un cœur ; décision toutes les 50 ms)\n",
+                    sliding / 1e6, sliding / 1e6 / 10000 * 100);
+        std::printf("Détecteur v2 en flux  : %9.1f ms / 10 s  (%.2f %% d'un cœur ; décision toutes les 10 ms ; ×%.1f)\n",
+                    streaming / 1e6, streaming / 1e6 / 10000 * 100, sliding / streaming);
+
+        // Comparaison seule (sans MFCC) : coût par trame de 10 ms.
+        av::dsp::FeatureMatrix stream = randomFeatures(1000, 99);
+        std::vector<av::dsp::StreamingDtw> matchers;
+        for (const auto& t : templates) matchers.emplace_back(t);
+        std::size_t f = 0;
+        const double perFrame = medianNs([&] {
+            for (auto& m : matchers) gSink = gSink + m.push(stream.row(f));
+            f = (f + 1) % stream.frames();
+        }, 15, 2000);
+        std::printf("DTW en flux, 1 trame  : %9.2f µs pour 6 gabarits (O(ΣT) = %zu cases)\n", perFrame / 1000,
+                    static_cast<std::size_t>(55 + 58 + 61 + 64 + 67 + 70));
     }
     return 0;
 }

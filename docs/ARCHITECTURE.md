@@ -6,8 +6,8 @@ Schémas : [architecture](architecture.svg) (les modules) et
 ## Vue d'ensemble
 
 ```
- micro ─► Microphone ─► DtwWakeWordDetector ─► bip ─► Endpointer ─► Apple Speech
-          (AVAudioEngine,  (MFCC + DTW,                (fin de phrase)  (transcription)
+ micro ─► Microphone ─► StreamingWakeDetector ─► bip ─► Endpointer ─► Apple Speech
+          (AVAudioEngine,  (MFCC + DTW en flux,        (fin de phrase)  (transcription)
            16 kHz mono)     seuil adaptatif)                                  │ texte
                                                                               ▼
           normalize → parseIntent → planActions → CommandRunner (posix_spawnp)
@@ -17,9 +17,11 @@ Schémas : [architecture](architecture.svg) (les modules) et
 |---|---|---|
 | `src/dsp/fft.*` | FFT radix 2 itérative, tables précalculées | C++ |
 | `src/dsp/mfcc.*` | MFCC : pré-accentuation, Hamming, Mel, log, DCT ; `FeatureMatrix` à plat | C++ |
-| `src/dsp/dtw.*` | DTW, mémoire O(m), bande de Sakoe-Chiba | C++ |
+| `src/dsp/dtw.*` | DTW, mémoire O(m), bande de Sakoe-Chiba ; alignement avec chemin | C++ |
+| `src/dsp/stream_dtw.*` | **DTW en flux** : une colonne par trame, début et durée libres | C++ |
+| `src/dsp/ring.hpp` | Tampons circulaires (O(1) par trame, sans allocation) | C++ |
 | `src/dsp/vad.*` | Niveau en dB, bruit de fond adaptatif, rognage, `Endpointer` | C++ |
-| `src/audio/wake_word.*` | Détecteur en flux, gabarits, seuil, validation croisée | C++ |
+| `src/audio/wake_word.*` | Détecteurs v2 (en flux) et v1 (fenêtres), gabarits, seuils | C++ |
 | `src/audio/wake_tools.*` | Détecter / évaluer / calibrer sur des WAV | C++ |
 | `src/audio/wav_file_source.*` | Lecture et écriture WAV PCM 16 bits | C++ |
 | `src/audio/voice_gate.hpp` | Repli sans modèles : le premier mot transcrit doit être « Kenny » | C++ |
@@ -29,7 +31,7 @@ Schémas : [architecture](architecture.svg) (les modules) et
 | `src/gui/controller.*` | État de l'interface, exécution en arrière-plan | C++ |
 | `src/gui/ui.*` | Dessin de la fenêtre (Dear ImGui) | C++ |
 | `src/gui/app_macos.mm` | Fenêtre et Metal (amorçage, ~100 lignes) | Objective-C++ |
-| `tests/`, `bench/` | 40 tests (framework maison), benchmarks | C++ |
+| `tests/`, `bench/` | 46 tests (framework maison), benchmarks | C++ |
 
 ## Décisions (format : décision, pourquoi, alternatives écartées, conséquence)
 
@@ -45,13 +47,14 @@ Schémas : [architecture](architecture.svg) (les modules) et
   le tout en temps réel. Quelques enregistrements suffisent, sans apprentissage
   ni téléchargement.
 - **Optimisations mesurées (`make bench`) :**
-  - FFT au lieu d'une DFT naïve : environ 490 fois plus rapide ;
+  - FFT au lieu d'une DFT naïve : environ 680 fois plus rapide ;
+  - FFT réelle (voir D12) ;
   - tables précalculées (fenêtre, filtres, DCT, permutation) ;
   - MFCC incrémentaux : chaque trame n'est calculée qu'une fois ;
-  - DTW en mémoire O(m) avec bande ±25 % (×2,5) ;
-  - aucune évaluation pendant le silence.
+  - DTW en flux (D12), avec repli sur la v1 à bande ±25 % ;
+  - aucun jugement pendant le silence.
 
-  Résultat : 0,76 % d'un cœur.
+  Résultat : 0,23 % d'un cœur.
 - **Écarté :** Porcupine (propriétaire, clé d'API) ; transcrire en continu et
   chercher « Kenny » dans le texte (coûteux en CPU, latence, et dépendant du
   réseau sans la dictée locale).
@@ -141,3 +144,55 @@ Schémas : [architecture](architecture.svg) (les modules) et
   `positif_*` doivent déclencher et les `negatif_*` non. Les négatifs sont des
   mots proches (Kevin, Jenny, Henri, Kenya…).
 - Les chiffres sont honnêtes : le jeu « autres voix » échoue, et c'est affiché.
+
+### D12. Efficacité des boucles : DTW en flux, FFT réelle, tampons circulaires
+Revue de la v1, trame par trame (une trame toutes les 10 ms) :
+
+| Boucle | Avant | Après |
+|---|---|---|
+| Comparaison au mot | toutes les 50 ms : 6 modèles × 3 fenêtres copiées, normalisées, DTW à bande, soit O(K·3·T·B) | **une colonne de DTW par modèle et par trame : O(ΣT)** |
+| Historique des trames | `erase(begin())` : décalage O(N) à chaque trame | tampon circulaire : O(1), sans allocation |
+| Niveau moyen d'un segment | somme recalculée : O(L) | sommes cumulées circulaires : O(1) |
+| FFT | complexe sur des données réelles (moitié inutile) | FFT réelle par une FFT complexe de N/2 points |
+| Historiques de l'interface | `std::rotate` à chaque image | tampon circulaire, décalage passé à ImGui |
+
+- **DTW en flux (idée de SPRING, Sakurai et al., 2007).**
+  - **Récurrence :** D[i][t] = d(qᵢ, xₜ) + min(…). Les pas diagonaux pèsent 2,
+    les pas horizontaux et verticaux 1. Q[0] peut commencer à n'importe quelle
+    trame : c'est le début libre.
+  - **Mémoire :** chaque case garde son coût, la somme des poids de son chemin
+    et la trame où ce chemin a commencé. On choisit le prédécesseur de plus
+    faible coût **moyen**, ce qui évite de favoriser les segments courts. Le
+    début du segment est connu sans retour arrière.
+  - **Décision :**
+    - le score est lu à la dernière ligne ;
+    - on vérifie la durée du segment (×0,5 à ×2 celle du modèle) et que son
+      niveau dépasse le bruit de fond ;
+    - on attend jusqu'à 40 ms que le score atteigne son creux, ce qui donne la
+      fin la plus juste du mot.
+  - **Mesures :** ×3,8 moins de calcul, une décision toutes les 10 ms, et un écart
+    positif/négatif relatif de +35 % (contre +23 % pour la v1).
+  - **Compromis :** la v2 compare des MFCC bruts (pas de CMN par fenêtre). C'est
+    correct quand les modèles et l'écoute passent par le même micro.
+- **FFT réelle :** les échantillons pairs vont en partie réelle, les impairs en
+  partie imaginaire, puis une FFT de 256 points. On sépare les deux spectres par
+  symétrie hermitienne. Gain mesuré : ×1,3, et non ×2 à cause du papillon final.
+  Annoncer ce chiffre honnête est plus défendable qu'un ×2 théorique.
+- **Vérification :** les tests comparent la FFT réelle à la DFT naïve. Ils
+  vérifient que le DTW en flux retrouve un motif caché et son début exact, qu'il
+  tolère un débit deux fois plus lent, et que le chemin d'alignement est
+  monotone et a le même coût que `dtwDistance`. `make demo` évalue les deux
+  détecteurs côte à côte.
+
+### D13. Radiographie et rejeu : montrer l'algorithme
+- **Pourquoi :** en défense, on comprend mieux un DTW en le voyant.
+  - La fenêtre affiche le spectrogramme Mel, avec les mêmes énergies que celles
+    calculées par les MFCC, sans calcul supplémentaire.
+  - À chaque détection, elle affiche la matrice des distances entre le modèle
+    et le segment, ainsi que le chemin optimal (`dtwAlign`, O(T·L), une seule
+    fois par détection).
+  - Elle en tire une phrase : « Tu as parlé plus vite que ce modèle (×0,80) ».
+- **Rejeu :** un WAV est injecté dans le détecteur au rythme de l'horloge, par
+  blocs de 10 ms comme le micro, pendant qu'`afplay` le joue. La démo du mot
+  d'activation ne dépend plus du micro ni du bruit de la salle.
+

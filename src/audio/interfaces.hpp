@@ -27,7 +27,7 @@ public:
 };
 
 // Mot d'activation : reçoit le flux bloc par bloc, répond vrai quand le mot
-// est détecté (DtwWakeWordDetector : MFCC + DTW).
+// est détecté (StreamingWakeDetector, SlidingWakeDetector : MFCC + DTW).
 class WakeWordDetector {
 public:
     virtual ~WakeWordDetector() = default;

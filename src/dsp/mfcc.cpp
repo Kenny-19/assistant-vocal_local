@@ -46,7 +46,8 @@ Mfcc::Mfcc(MfccConfig config)
       fft_(config.fftSize),
       window_(config.frameLength),
       dct_(config.coefficients * config.melBands),
-      spectrum_(config.fftSize),
+      frame_(config.fftSize, 0.0f),
+      spectrum_(config.fftSize / 2 + 1),
       melEnergies_(config.melBands) {
     if (config_.frameLength > config_.fftSize || config_.coefficients >= config_.melBands) {
         throw std::invalid_argument("Configuration MFCC incohérente.");
@@ -94,18 +95,17 @@ Mfcc::Mfcc(MfccConfig config)
     }
 }
 
-float Mfcc::computeFrame(const float* frame, float* out) const {
+float Mfcc::computeFrame(const float* frame, float* out, float* mel) const {
     double energy = 0.0;
     float previous = frame[0];
     for (std::size_t i = 0; i < config_.frameLength; ++i) {
         energy += static_cast<double>(frame[i]) * frame[i];
         const float emphasized = frame[i] - config_.preEmphasis * previous;
         previous = frame[i];
-        spectrum_[i] = {emphasized * window_[i], 0.0f};
+        frame_[i] = emphasized * window_[i];
     }
-    std::fill(spectrum_.begin() + static_cast<std::ptrdiff_t>(config_.frameLength), spectrum_.end(),
-              std::complex<float>{});
-    fft_.transform(spectrum_);
+    // frame_[frameLength…fftSize) reste à zéro (complété une fois pour toutes).
+    fft_.transform(frame_.data(), spectrum_.data());
 
     for (std::size_t m = 0; m < filters_.size(); ++m) {
         const Filter& f = filters_[m];
@@ -113,6 +113,7 @@ float Mfcc::computeFrame(const float* frame, float* out) const {
         for (std::size_t k = 0; k < f.weights.size(); ++k) sum += f.weights[k] * std::norm(spectrum_[f.firstBin + k]);
         melEnergies_[m] = std::log(std::max(sum, 1e-10f));  // plancher : pas de log(0)
     }
+    if (mel) std::copy(melEnergies_.begin(), melEnergies_.end(), mel);
     for (std::size_t c = 0; c < config_.coefficients; ++c) {
         const float* basis = &dct_[c * config_.melBands];
         float acc = 0.0f;

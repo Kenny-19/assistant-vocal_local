@@ -10,12 +10,14 @@
 #include <optional>
 #include <string>
 
+#include "audio/wake_word.hpp"
 #include "core/assistant.hpp"
 
 namespace av {
 
 struct VoiceOptions {
     std::string modelsDir = "modeles";  // gabarits « Kenny » (+ seuil.txt)
+    WakeAlgorithm algorithm = WakeAlgorithm::Streaming;
     bool strictLocal = false;           // refuser la reconnaissance via serveurs Apple
     bool verbose = false;               // (terminal) niveau et distance chaque seconde
 };
@@ -63,6 +65,8 @@ public:
     void resume();     // retour en veille
 
     const VoiceStatus& status() const;
+    // Détecteur actif (nul en repli ou micro arrêté) : pour la radiographie.
+    const ScoringWakeDetector* detector() const;
 
 private:
     struct Impl;

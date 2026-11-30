@@ -35,6 +35,7 @@ void printUsage() {
         "  --detecter FICHIER.wav  cherche « Kenny » dans un fichier\n"
         "  --evaluer DOSSIER       mesure le détecteur sur positif_*.wav / negatif_*.wav\n"
         "  --calibrer DOSSIER      comme --evaluer, puis enregistre le seuil proposé\n"
+        "  --algo flux|fenetres    détecteur : DTW en flux (défaut) ou fenêtres glissantes (v1)\n"
         "  --local-uniquement      refuse la transcription via les serveurs Apple\n"
         "  --verbeux               affiche niveau sonore et distance chaque seconde\n"
         "\n"
@@ -84,6 +85,11 @@ int run(int argc, char** argv) {
             recordCount = std::atoi(argv[++i]);
             recordPrefix = argv[++i];
             if (recordCount <= 0 || recordCount > 50) throw std::invalid_argument("N doit être entre 1 et 50.");
+        } else if (arg == "--algo") {
+            needs(i, 1);
+            const auto algo = av::parseAlgorithm(argv[++i]);
+            if (!algo) throw std::invalid_argument("--algo attend « flux » ou « fenetres ».");
+            voice.algorithm = *algo;
         } else if (arg == "--local-uniquement") {
             voice.strictLocal = true;
         } else if (arg == "--verbeux") {
@@ -98,8 +104,10 @@ int run(int argc, char** argv) {
         }
     }
 
-    if (!detectFile.empty()) return av::detectInFile(detectFile, voice.modelsDir, std::cout);
-    if (!evaluateDir.empty()) return av::evaluateDirectory(evaluateDir, voice.modelsDir, calibrate, std::cout);
+    if (!detectFile.empty()) return av::detectInFile(detectFile, voice.modelsDir, voice.algorithm, std::cout);
+    if (!evaluateDir.empty()) {
+        return av::evaluateDirectory(evaluateDir, voice.modelsDir, voice.algorithm, calibrate, std::cout);
+    }
     if (!recordDir.empty()) return av::recordOnMac(recordDir, recordCount, recordPrefix);
     if (micro && hasText) {
         std::cerr << "Choisis --micro ou --texte.\n";

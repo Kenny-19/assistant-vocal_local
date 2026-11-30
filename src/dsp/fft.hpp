@@ -32,6 +32,27 @@ private:
     std::vector<std::complex<float>> twiddles_;  // e^{-2iπk/N}, k < N/2
 };
 
+// FFT d'un signal RÉEL de N points, calculée par une FFT complexe de N/2
+// points : on range les échantillons pairs en partie réelle et les impairs en
+// partie imaginaire, puis on sépare les deux spectres grâce à la symétrie
+// hermitienne (X[N-k] = conj(X[k]) pour un signal réel). Environ deux fois
+// moins de calcul qu'une FFT complexe dont la partie imaginaire est nulle.
+class RealFft {
+public:
+    explicit RealFft(std::size_t size);  // puissance de 2, ≥ 4
+    std::size_t size() const { return size_; }
+
+    // `input` : size() réels ; `out` : size()/2 + 1 fréquences (0 … Nyquist).
+    // Tampon interne : pas d'allocation, mais pas thread-safe.
+    void transform(const float* input, std::complex<float>* out) const;
+
+private:
+    std::size_t size_;
+    Fft half_;
+    std::vector<std::complex<float>> twiddles_;  // e^{-2iπk/N}, k ≤ N/2
+    mutable std::vector<std::complex<float>> packed_;
+};
+
 // Référence O(N²), utilisée par les tests (exactitude) et le benchmark.
 std::vector<std::complex<float>> naiveDft(const std::vector<std::complex<float>>& input);
 

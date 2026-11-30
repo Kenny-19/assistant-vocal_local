@@ -37,7 +37,7 @@
     <rect x="402" y="114" width="156" height="94" rx="8" class="done"/>
     <text x="480" y="140" class="t" text-anchor="middle">WakeWordDetector</text>
     <text x="480" y="162" class="d" text-anchor="middle">« Kenny ? »</text>
-    <text x="480" y="180" class="d" text-anchor="middle">MFCC + DTW en C++</text>
+    <text x="480" y="180" class="d" text-anchor="middle">MFCC + DTW en flux</text>
 
     <rect x="585" y="114" width="156" height="94" rx="8" class="done"/>
     <text x="663" y="140" class="t" text-anchor="middle">Endpointer</text>
@@ -62,7 +62,7 @@
 
   <!-- ② Cœur -->
   <rect x="20" y="282" width="920" height="190" rx="10" fill="none" stroke="#2f7d4f" stroke-width="1.6"/>
-  <text x="36" y="305" class="g" fill="#2f7d4f">② Cœur — fait  (src/core, src/system) · 39 tests au total</text>
+  <text x="36" y="305" class="g" fill="#2f7d4f">② Cœur — fait  (src/core, src/system) · 46 tests au total</text>
 
   <rect x="36" y="316" width="888" height="30" rx="6" fill="#d5ebdc" stroke="#2f7d4f" stroke-width="1"/>
   <text x="480" y="336" class="d" text-anchor="middle"><tspan font-weight="700">Assistant::handle</tspan> (assistant.cpp) — enchaîne les étapes, s'arrête à la première erreur, renvoie un Report</text>

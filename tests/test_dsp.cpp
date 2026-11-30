@@ -9,6 +9,8 @@
 #include "dsp/dtw.hpp"
 #include "dsp/fft.hpp"
 #include "dsp/mfcc.hpp"
+#include "dsp/ring.hpp"
+#include "dsp/stream_dtw.hpp"
 #include "dsp/vad.hpp"
 #include "test.hpp"
 
@@ -161,7 +163,7 @@ TEST(mot_activation_detecte_le_bon_motif) {
     av::WakeWordConfig config;
     config.threshold = 0.0f;  // sonde : ne déclenche jamais, on mesure les distances
     auto distanceFor = [&](const std::vector<float>& stream) {
-        av::DtwWakeWordDetector probe(templates, config);
+        av::SlidingWakeDetector probe(templates, config);
         probe.feed(stream.data(), stream.size());
         return probe.bestDistance();
     };
@@ -172,7 +174,7 @@ TEST(mot_activation_detecte_le_bon_motif) {
     CHECK(dPos < dNeg);
 
     config.threshold = (dPos + dNeg) / 2.0f;
-    av::DtwWakeWordDetector detector(templates, config);
+    av::SlidingWakeDetector detector(templates, config);
     CHECK(detector.feed(positive.data(), positive.size()));
     detector.reset();
     CHECK(!detector.feed(negative.data(), negative.size()));
@@ -214,4 +216,136 @@ TEST(vad_bruit_de_fond_fort_nest_pas_de_la_parole) {
     // Le rognage ignore aussi ce bruit : il ne garde que le « mot ».
     const auto trimmed = av::dsp::trimSilence(speech);
     CHECK(trimmed.size() >= 9600 && trimmed.size() <= 11400);
+}
+
+TEST(fft_reelle_egale_la_dft_naive) {
+    std::mt19937 rng(17);
+    std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+    std::vector<float> real(512);
+    std::vector<std::complex<float>> asComplex(512);
+    for (std::size_t i = 0; i < real.size(); ++i) asComplex[i] = real[i] = dist(rng);
+    const auto expected = av::dsp::naiveDft(asComplex);
+    std::vector<std::complex<float>> out(257);
+    av::dsp::RealFft(512).transform(real.data(), out.data());
+    float maxError = 0.0f;
+    for (std::size_t k = 0; k <= 256; ++k) maxError = std::max(maxError, std::abs(out[k] - expected[k]));
+    CHECK(maxError < 1e-3f);  // valeurs jusqu'à ~30 : erreur relative < 1e-4
+}
+
+TEST(tampon_circulaire_garde_les_derniers) {
+    av::dsp::Ring<int> ring(3);
+    for (int v : {1, 2, 3, 4, 5}) ring.push(v);
+    CHECK_EQ(ring.size(), std::size_t{3});
+    CHECK_EQ(ring[0], 3);
+    CHECK_EQ(ring[2], 5);
+    CHECK_EQ(ring.back(), 5);
+    av::dsp::FrameRing frames(2, 2);
+    for (float v : {1.0f, 2.0f, 3.0f}) { float* r = frames.push(); r[0] = v; r[1] = -v; }
+    CHECK_EQ(frames.row(0)[0], 2.0f);
+    CHECK_EQ(frames.row(1)[1], -3.0f);
+}
+
+namespace {
+FeatureMatrix randomMatrix(std::size_t frames, unsigned seed) {
+    std::mt19937 rng(seed);
+    std::normal_distribution<float> dist;
+    FeatureMatrix m(4);
+    for (std::size_t i = 0; i < frames; ++i) {
+        float r[4] = {dist(rng), dist(rng), dist(rng), dist(rng)};
+        m.append(r);
+    }
+    return m;
+}
+}  // namespace
+
+TEST(dtw_en_flux_retrouve_le_motif_et_son_debut) {
+    // Flux = bruit (30 trames) + copie exacte du gabarit (20) + bruit.
+    const auto pattern = randomMatrix(20, 31);
+    const auto noiseA = randomMatrix(30, 32);
+    const auto noiseB = randomMatrix(10, 33);
+    av::dsp::StreamingDtw matcher(pattern);
+    float scoreAtEnd = -1.0f, bestElsewhere = 1e9f;
+    std::size_t startAtEnd = 0;
+    // Avant le motif : aucun alignement proche.
+    for (std::size_t i = 0; i < noiseA.frames(); ++i) {
+        const float s = matcher.push(noiseA.row(i));
+        if (std::isfinite(s)) bestElsewhere = std::min(bestElsewhere, s);
+    }
+    for (std::size_t i = 0; i < pattern.frames(); ++i) scoreAtEnd = matcher.push(pattern.row(i));
+    startAtEnd = matcher.matchStart();
+    CHECK(scoreAtEnd < 1e-5f);              // alignement parfait trouvé…
+    CHECK_EQ(startAtEnd, std::size_t{30});  // …et son début, sans retour arrière
+    CHECK(bestElsewhere > 0.5f);
+    // Juste après, le score remonte : le détecteur retient le creux.
+    float after = 0.0f;
+    for (std::size_t i = 0; i < noiseB.frames(); ++i) after = matcher.push(noiseB.row(i));
+    CHECK(after > scoreAtEnd);
+}
+
+TEST(dtw_en_flux_tolere_un_debit_deux_fois_plus_lent) {
+    const auto pattern = randomMatrix(15, 41);
+    FeatureMatrix slow(4);  // chaque trame répétée deux fois
+    for (std::size_t i = 0; i < pattern.frames(); ++i) { slow.append(pattern.row(i)); slow.append(pattern.row(i)); }
+    av::dsp::StreamingDtw matcher(pattern);
+    const auto lead = randomMatrix(12, 42);
+    for (std::size_t i = 0; i < lead.frames(); ++i) matcher.push(lead.row(i));
+    float last = 0.0f;
+    for (std::size_t i = 0; i < slow.frames(); ++i) last = matcher.push(slow.row(i));
+    CHECK(last < 1e-5f);
+    // La 1re trame du motif est doublée : commencer à 12 ou à 13 coûte pareil (0).
+    CHECK(matcher.matchStart() == 12 || matcher.matchStart() == 13);
+}
+
+TEST(alignement_dtw_chemin_valide_et_score_coherent) {
+    const auto a = randomMatrix(18, 51);
+    const auto b = randomMatrix(25, 52);
+    const auto al = av::dsp::dtwAlign(a, b);
+    CHECK(al.path.front() == std::make_pair(std::size_t{0}, std::size_t{0}));
+    CHECK(al.path.back() == std::make_pair(std::size_t{17}, std::size_t{24}));
+    float sum = 0.0f;
+    bool monotone = true;
+    for (std::size_t k = 0; k < al.path.size(); ++k) {
+        sum += al.local[al.path[k].first * al.cols + al.path[k].second];
+        if (k > 0) {
+            const auto di = al.path[k].first - al.path[k - 1].first;
+            const auto dj = al.path[k].second - al.path[k - 1].second;
+            monotone = monotone && di <= 1 && dj <= 1 && di + dj >= 1;
+        }
+    }
+    CHECK(monotone);
+    CHECK(std::abs(sum / 43.0f - av::dsp::dtwDistance(a, b)) < 1e-4f);  // même coût que dtwDistance
+    CHECK(std::abs(al.score - av::dsp::dtwDistance(a, b)) < 1e-4f);
+}
+
+TEST(detecteur_en_flux_detecte_et_explique) {
+    const av::dsp::Mfcc mfcc;
+    std::vector<FeatureMatrix> templates;
+    for (double seconds : {0.45, 0.5, 0.55}) {
+        templates.push_back(av::makeTemplate(concat({noise(0.2, 0.001f, 7), chirp(seconds, 300, 2500), noise(0.2, 0.001f, 8)}), mfcc));
+    }
+    const auto positive = concat({noise(1.0, 0.001f, 9), chirp(0.52, 300, 2500), noise(0.5, 0.001f, 10)});
+    const auto negative = concat({noise(1.0, 0.001f, 11), chirp(0.5, 2500, 300), noise(0.5, 0.001f, 12)});
+    av::WakeWordConfig config;
+    config.threshold = 0.0f;  // sonde
+    auto best = [&](const std::vector<float>& s) {
+        av::StreamingWakeDetector probe(templates, config);
+        probe.feed(s.data(), s.size());
+        return probe.bestDistance();
+    };
+    const float dPos = best(positive), dNeg = best(negative);
+    CHECK(dPos < dNeg);
+
+    config.threshold = (dPos + dNeg) / 2.0f;
+    av::StreamingWakeDetector detector(templates, config);
+    CHECK(detector.feed(positive.data(), positive.size()));
+    const auto& d = detector.lastDetection();
+    CHECK(d.has_value());
+    if (d) {
+        CHECK_EQ(d->alignment.rows, templates[d->templateIndex].frames());
+        CHECK(d->frames >= 25 && d->frames <= 80);  // ≈ 0,52 s de « mot »
+        CHECK(!d->alignment.path.empty());
+    }
+    detector.reset();
+    CHECK(!detector.feed(negative.data(), negative.size()));
+    CHECK(detector.melHistory().size() > 0);  // le spectrogramme se remplit
 }

@@ -26,7 +26,7 @@
     <rect x="36"  y="76" width="138" height="72" rx="8" class="done"/>
     <text x="105" y="96"  class="n" text-anchor="middle">1</text>
     <text x="105" y="116" class="t" text-anchor="middle">Veille</text>
-    <text x="105" y="135" class="d" text-anchor="middle">0,8 % d'un cœur</text>
+    <text x="105" y="135" class="d" text-anchor="middle">0,23 % d'un cœur</text>
 
     <rect x="186" y="76" width="138" height="72" rx="8" class="done"/>
     <text x="255" y="96"  class="n" text-anchor="middle">2</text>
@@ -76,8 +76,8 @@
     <text x="46" y="244" class="d">MFCC par trame</text>
 
     <rect x="186" y="168" width="138" height="132" rx="6" class="card"/>
-    <text x="196" y="190" class="d">distance DTW aux</text>
-    <text x="196" y="208" class="d">gabarits « Kenny »</text>
+    <text x="196" y="190" class="d">DTW en flux : 1</text>
+    <text x="196" y="208" class="d">colonne / trame</text>
     <text x="196" y="226" class="d">&lt; seuil calibré</text>
     <text x="196" y="244" class="d">→ bip sonore</text>
 

@@ -4,7 +4,7 @@
 //
 // Chaîne pour une trame de 400 échantillons (25 ms à 16 kHz), toutes les
 // 10 ms (pas de 160) :
-//   pré-accentuation → fenêtre de Hamming → FFT 512 → puissance
+//   pré-accentuation → fenêtre de Hamming → FFT réelle 512 → puissance
 //   → 26 filtres triangulaires sur l'échelle Mel → log → DCT-II
 //   → coefficients 1 à 12 (c0, qui ne mesure que le volume, est écarté).
 //
@@ -60,9 +60,10 @@ public:
     const MfccConfig& config() const { return config_; }
 
     // Une trame de frameLength échantillons → `coefficients` valeurs dans `out`.
-    // Renvoie le niveau de la trame en dBFS (sert à ignorer le silence).
+    // Si `mel` n'est pas nul, y copie aussi les melBands énergies log (pour
+    // afficher le spectrogramme). Renvoie le niveau de la trame en dBFS.
     // Utilise des tampons internes : pas d'allocation, mais pas thread-safe.
-    float computeFrame(const float* frame, float* out) const;
+    float computeFrame(const float* frame, float* out, float* mel = nullptr) const;
 
     // Toutes les trames complètes d'un signal (sans CMN).
     FeatureMatrix compute(const float* samples, std::size_t count) const;
@@ -74,11 +75,12 @@ private:
     };
 
     MfccConfig config_;
-    Fft fft_;
+    RealFft fft_;
     std::vector<float> window_;
     std::vector<Filter> filters_;
     std::vector<float> dct_;  // coefficients × melBands
-    mutable std::vector<std::complex<float>> spectrum_;
+    mutable std::vector<float> frame_;                  // trame fenêtrée + zéros
+    mutable std::vector<std::complex<float>> spectrum_;  // fftSize/2 + 1 fréquences
     mutable std::vector<float> melEnergies_;
 };
 

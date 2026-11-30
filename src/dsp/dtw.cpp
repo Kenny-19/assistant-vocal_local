@@ -70,4 +70,45 @@ float dtwDistance(const FeatureMatrix& a, const FeatureMatrix& b, std::size_t ba
     return total == kInf ? kInf : total / static_cast<float>(n + m);
 }
 
+Alignment dtwAlign(const FeatureMatrix& a, const FeatureMatrix& b) {
+    Alignment out;
+    out.rows = a.frames();
+    out.cols = b.frames();
+    if (out.rows == 0 || out.cols == 0 || a.dims() != b.dims()) return out;
+    const std::size_t n = out.rows, m = out.cols;
+    out.local.resize(n * m);
+    std::vector<float> acc(n * m);
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t j = 0; j < m; ++j) {
+            const float d = frameDistance(a.row(i), b.row(j), a.dims());
+            out.local[i * m + j] = d;
+            float best = 0.0f;
+            if (i > 0 || j > 0) {
+                best = std::numeric_limits<float>::infinity();
+                if (i > 0) best = std::min(best, acc[(i - 1) * m + j]);
+                if (j > 0) best = std::min(best, acc[i * m + j - 1]);
+                if (i > 0 && j > 0) best = std::min(best, acc[(i - 1) * m + j - 1]);
+            }
+            acc[i * m + j] = best + d;
+        }
+    }
+    // Retour arrière : depuis (n-1, m-1), on remonte vers le prédécesseur le moins cher.
+    std::size_t i = n - 1, j = m - 1;
+    out.path.emplace_back(i, j);
+    while (i > 0 || j > 0) {
+        if (i == 0) --j;
+        else if (j == 0) --i;
+        else {
+            const float diag = acc[(i - 1) * m + j - 1], up = acc[(i - 1) * m + j], left = acc[i * m + j - 1];
+            if (diag <= up && diag <= left) { --i; --j; }
+            else if (up <= left) --i;
+            else --j;
+        }
+        out.path.emplace_back(i, j);
+    }
+    std::reverse(out.path.begin(), out.path.end());
+    out.score = acc[n * m - 1] / static_cast<float>(n + m);
+    return out;
+}
+
 }  // namespace av::dsp

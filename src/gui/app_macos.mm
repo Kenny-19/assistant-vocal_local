@@ -9,6 +9,7 @@
 #import <Metal/Metal.h>
 #import <MetalKit/MetalKit.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -22,12 +23,15 @@
 
 static std::unique_ptr<av::gui::Controller> gController;
 // Options : --modeles DOSSIER ; --micro démarre l'écoute à l'ouverture ;
-// --demo-texte "…" envoie une demande au départ ; --capture image.png
-// enregistre la fenêtre puis quitte (captures du README).
+// --demo-texte "…" envoie une demande au départ ; --rejouer f.wav rejoue un
+// fichier ; --algo flux|fenetres ; --capture image.png [--capture-apres N]
+// enregistre la fenêtre à l'image N puis quitte (captures du README).
 static std::string gCapturePath;
 static std::string gDemoText;
 static bool gStartMicro = false;
+static std::string gReplayPath;
 static int gFrame = 0;
+static int gCaptureFrame = 90;  // image à capturer (60 images ≈ 1 s)
 
 // Copie la texture affichée (BGRA 8 bits) dans un PNG.
 static bool savePng(id<MTLTexture> texture, const std::string& path) {
@@ -54,7 +58,7 @@ static bool savePng(id<MTLTexture> texture, const std::string& path) {
 - (void)loadView {
     self.device = MTLCreateSystemDefaultDevice();
     self.queue = [self.device newCommandQueue];
-    MTKView* view = [[MTKView alloc] initWithFrame:NSMakeRect(0, 0, 1080, 700) device:self.device];
+    MTKView* view = [[MTKView alloc] initWithFrame:NSMakeRect(0, 0, 1320, 820) device:self.device];
     view.delegate = self;
     view.preferredFramesPerSecond = 60;
     view.framebufferOnly = gCapturePath.empty();  // la capture doit pouvoir relire l'image
@@ -73,7 +77,7 @@ static bool savePng(id<MTLTexture> texture, const std::string& path) {
     // rastérisée à la résolution de l'écran (Retina) puis ramenée à l'échelle 1.
     const CGFloat backing = NSScreen.mainScreen.backingScaleFactor;
     const float scale = backing > 0 ? static_cast<float>(backing) : 1.0f;
-    static const ImWchar ranges[] = {0x0020, 0x024F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2700, 0x27BF, 0};
+    static const ImWchar ranges[] = {0x0020, 0x024F, 0x2000, 0x206F, 0x2190, 0x21FF, 0x2200, 0x22FF, 0x2700, 0x27BF, 0};
     ImFont* font = io.Fonts->AddFontFromFileTTF("/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
                                                 16.0f * scale, nullptr, ranges);
     if (font) io.FontGlobalScale = 1.0f / scale;
@@ -102,6 +106,7 @@ static bool savePng(id<MTLTexture> texture, const std::string& path) {
     if (++gFrame == 2) {
         if (!gDemoText.empty()) gController->submitText(gDemoText);
         if (gStartMicro) gController->startVoice();
+        if (!gReplayPath.empty()) gController->startReplay(gReplayPath);
     }
     gController->update();  // session vocale, fin des tâches : avant de dessiner
 
@@ -118,7 +123,7 @@ static bool savePng(id<MTLTexture> texture, const std::string& path) {
     id<CAMetalDrawable> drawable = view.currentDrawable;
     [commands presentDrawable:drawable];
     [commands commit];
-    if (!gCapturePath.empty() && gFrame == 90) {  // 1,5 s : le temps que la demande s'exécute
+    if (!gCapturePath.empty() && gFrame == gCaptureFrame) {
         [commands waitUntilCompleted];
         const bool ok = savePng(drawable.texture, gCapturePath);
         NSLog(@"Capture %s : %s", ok ? "enregistrée" : "impossible", gCapturePath.c_str());
@@ -160,13 +165,13 @@ static bool savePng(id<MTLTexture> texture, const std::string& path) {
     NSApp.mainMenu = bar;
 
     self.window = [[NSWindow alloc]
-        initWithContentRect:NSMakeRect(0, 0, 1080, 700)
+        initWithContentRect:NSMakeRect(0, 0, 1320, 820)
                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                             NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
                     backing:NSBackingStoreBuffered
                       defer:NO];
     self.window.title = @"Assistant Kenny";
-    self.window.contentMinSize = NSMakeSize(860, 560);
+    self.window.contentMinSize = NSMakeSize(1180, 720);
     self.window.contentViewController = [[KennyViewController alloc] initWithNibName:nil bundle:nil];
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
@@ -188,6 +193,11 @@ int main(int argc, const char* argv[]) {
             if (std::strcmp(argv[i], "--modeles") == 0) options.modelsDir = argv[++i];
             else if (std::strcmp(argv[i], "--capture") == 0) gCapturePath = argv[++i];
             else if (std::strcmp(argv[i], "--demo-texte") == 0) gDemoText = argv[++i];
+            else if (std::strcmp(argv[i], "--rejouer") == 0) gReplayPath = argv[++i];
+            else if (std::strcmp(argv[i], "--capture-apres") == 0) gCaptureFrame = std::atoi(argv[++i]);
+            else if (std::strcmp(argv[i], "--algo") == 0) {
+                if (const auto algo = av::parseAlgorithm(argv[++i])) options.algorithm = *algo;
+            }
         }
         gController = std::make_unique<av::gui::Controller>(options);
 
