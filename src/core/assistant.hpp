@@ -32,4 +32,8 @@ private:
     std::string lastFolder_;
 };
 
+// Retour vocal court après une demande vocale (vide si rien à dire : les
+// recherches et les erreurs de compréhension parlent déjà via le plan).
+std::string spokenFeedback(const Report& report);
+
 }  // namespace av

@@ -26,7 +26,10 @@ Schémas : [architecture](architecture.svg) (les modules) et
 | `src/audio/mac_voice.mm` | Micro, autorisations, Apple Speech | Objective-C++ (seule partie liée au système) |
 | `src/core/*` | Texte → intention → plan ; contexte des dossiers | C++ |
 | `src/system/*` | Exécution réelle ou simulée | C++ |
-| `tests/`, `bench/` | 39 tests (framework maison), benchmarks | C++ |
+| `src/gui/controller.*` | État de l'interface, exécution en arrière-plan | C++ |
+| `src/gui/ui.*` | Dessin de la fenêtre (Dear ImGui) | C++ |
+| `src/gui/app_macos.mm` | Fenêtre et Metal (amorçage, ~100 lignes) | Objective-C++ |
+| `tests/`, `bench/` | 40 tests (framework maison), benchmarks | C++ |
 
 ## Décisions (format : décision, pourquoi, alternatives écartées, conséquence)
 
@@ -111,7 +114,28 @@ Schémas : [architecture](architecture.svg) (les modules) et
 - **Interface Qt (ajoutée par ChatGPT) retirée :** Qt n'est pas installé, elle
   n'avait jamais été compilée. Rien de non vérifié dans la démo.
 
-### D10. Évaluation reproductible
+### D10. Interface graphique : Dear ImGui
+- **Pourquoi :** toute l'interface s'écrit en C++. ImGui est léger (environ
+  2,8 Mo, licence MIT), avec un backend Metal natif. Il fonctionne en mode
+  « immédiat » : à chaque image, la fenêtre est redécrite à partir de l'état du
+  contrôleur. Il n'y a donc ni widgets à synchroniser ni rappels.
+- **Écarté :**
+  - Qt : plusieurs Go à installer, pas présent sur le Mac ;
+  - Cocoa : fenêtres écrites en Objective-C++, pas en C++ ;
+  - une page web : l'interface serait en HTML.
+- **Conséquences :**
+  - Une seule source téléchargée (validée par Kenny) : v1.91.5, incluse dans le
+    dépôt sans modification, empreinte SHA-256 notée dans `VERSION.txt`.
+  - La session vocale est devenue une **machine à états non bloquante**
+    (`VoiceSession::poll()`), partagée par le terminal et la fenêtre. Les
+    autorisations et la transcription arrivent par rappels, et rien n'attend.
+  - Les actions (`open`, `say`, `mkdir`) tournent dans un thread de travail
+    (`std::async`), pour que la fenêtre ne gèle jamais. Une seule tâche à la
+    fois : l'Assistant n'est jamais utilisé par deux threads.
+  - L'amorçage macOS (fenêtre, Metal) tient en environ 100 lignes
+    d'Objective-C++. Le contrôleur et le dessin sont en C++.
+
+### D11. Évaluation reproductible
 - `make demo` génère l'audio de test avec les voix de macOS (`say`), donc sans
   téléchargement et avec un résultat identique à chaque fois. Les fichiers
   `positif_*` doivent déclencher et les `negatif_*` non. Les négatifs sont des

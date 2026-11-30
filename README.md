@@ -8,6 +8,8 @@ Projet de Kenny pour **Improving · Édition 01** (Agents Secrets).
   l'exécute sur le Mac. Exemple : « Ouvre Chrome et cherche la meilleure équipe
   du monde » → Chrome s'ouvre sur la recherche et le Mac répond « Le F.C. Barcelone ».
 
+![Interface](docs/interface.png)
+
 ![Architecture](docs/architecture.svg)
 
 ![Fonctionnement d'une demande](docs/fonctionnement.svg)
@@ -22,6 +24,7 @@ Projet de Kenny pour **Improving · Édition 01** (Agents Secrets).
 | Transcription de la demande | Apple Speech (local si la dictée française est installée) | `src/audio/mac_voice.mm` |
 | Compréhension | Règles + liste blanche, sans IA | `src/core/intent.*` |
 | Exécution | `posix_spawnp` sans shell, chemins absolus | `src/core/planner.*`, `src/system/` |
+| Interface graphique | Dear ImGui en C++, affichage Metal | `src/gui/`, `third_party/imgui` |
 
 Les choix sont expliqués dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -29,13 +32,15 @@ Les choix sont expliqués dans [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 macOS 13 ou plus récent, avec les outils en ligne de commande Xcode
 (`xcode-select --install`), qui fournissent `clang++` (C++17) et `make`.
-Aucune autre dépendance, aucun téléchargement.
+La seule dépendance tierce, Dear ImGui (licence MIT, environ 2,8 Mo), est
+incluse dans `third_party/imgui` (version et empreinte dans `VERSION.txt`) :
+rien à télécharger pour compiler.
 
 ## Compiler, tester, mesurer
 
 ```bash
-make            # construit build/assistant
-make test       # 39 tests (FFT, MFCC, DTW, VAD, détecteur, WAV, intentions, exécution…)
+make            # construit build/assistant (terminal) et build/assistant-gui (fenêtre)
+make test       # 40 tests (FFT, MFCC, DTW, VAD, détecteur, WAV, intentions, exécution…)
 make asan       # les mêmes tests sous AddressSanitizer + UBSan
 make bench      # benchmarks chiffrés du module de calcul
 make demo       # génère l'audio de démo (voix macOS), calibre et évalue le détecteur
@@ -43,7 +48,24 @@ make demo       # génère l'audio de démo (voix macOS), calibre et évalue le 
 
 ## Utiliser
 
-### Sans micro (reproductible)
+### Interface graphique
+
+```bash
+./build/assistant-gui --modeles modeles          # ou : make gui
+./build/assistant-gui --modeles modeles --micro  # démarre l'écoute à l'ouverture
+```
+
+- **À gauche, le micro :** démarrer ou arrêter l'écoute, l'état en couleur
+  (veille, écoute, transcription, exécution), le niveau sonore en direct avec
+  le bruit de fond estimé, et la **distance DTW** comparée au seuil. On y voit
+  littéralement « Kenny » passer sous la ligne orange.
+- **À droite :** une demande écrite, la case **Simulation** (cochée par
+  défaut : rien n'est exécuté), et le journal en couleurs (étapes, commandes,
+  succès, erreurs).
+- « Parler sans « Kenny » » permet de dicter une demande sans le mot
+  d'activation, par exemple si la salle est trop bruyante.
+
+### Terminal, sans micro (reproductible)
 
 ```bash
 # Simulation : affiche les commandes sans rien lancer
@@ -59,7 +81,7 @@ make demo       # génère l'audio de démo (voix macOS), calibre et évalue le 
 ./build/assistant --modeles demo/modeles --detecter demo/test/positif_apres_mot.wav
 ```
 
-### Avec le micro
+### Terminal, avec le micro
 
 1. **Une fois :** pour une transcription 100 % locale, active Réglages Système ›
    Clavier › Dictée, en français, et laisse le téléchargement se terminer. Sans
@@ -132,12 +154,14 @@ Précision avec `make demo`. La voix « Thomas » de macOS joue Kenny, avec
   liste blanche s'ouvrent.
 - Pendant une action, l'audio capté est ignoré : on ne peut pas interrompre
   l'assistant.
+- Interface : le micro depuis la fenêtre n'a pas encore été essayé à voix
+  haute. L'affichage et les demandes écrites sont vérifiés (capture ci-dessus).
 
 ## Usage de l'IA
 
 - **Claude (Anthropic)** a proposé l'architecture et écrit le squelette, le
   module de calcul (FFT, MFCC, DTW, VAD), le détecteur, les tests, le benchmark,
-  le pilote micro et la documentation. Chaque choix est justifié dans
+  le pilote micro, l'interface ImGui et la documentation. Chaque choix est justifié dans
   `docs/ARCHITECTURE.md`.
 - **ChatGPT** a ajouté une première version du mode micro (Apple Speech), le
   lecteur WAV, les commandes sur les dossiers et une interface Qt. L'interface Qt

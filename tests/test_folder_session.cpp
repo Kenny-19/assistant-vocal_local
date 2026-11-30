@@ -54,3 +54,18 @@ TEST(dossiers_refuse_les_chemins_et_creation_sans_contexte) {
     CHECK(session.handle("crée un dossier Projet A dedans").ok);
     CHECK_EQ(runner.executed().back().argv.at(1), std::string("/exemple/Documents/Projet A"));
 }
+
+TEST(retour_vocal_selon_le_resultat) {
+    av::Report report;
+    report.intent.type = av::IntentType::CreateFolder;
+    report.intent.folderName = "Improving";
+    report.ok = true;
+    CHECK_EQ(av::spokenFeedback(report), std::string("Dossier créé : Improving"));
+    report.ok = false;
+    CHECK_EQ(av::spokenFeedback(report), std::string("La commande a échoué."));
+    report.intent.type = av::IntentType::Unknown;
+    CHECK(av::spokenFeedback(report).empty());  // le plan dit déjà la raison
+    report.intent.type = av::IntentType::WebSearch;
+    report.ok = true;
+    CHECK(av::spokenFeedback(report).empty());
+}

@@ -41,4 +41,13 @@ Report Assistant::handle(std::string_view utterance) {
     return report;
 }
 
+std::string spokenFeedback(const Report& report) {
+    const IntentType type = report.intent.type;
+    if (!report.ok && type != IntentType::Unknown) return "La commande a échoué.";
+    if (!report.ok) return {};
+    if (type == IntentType::CreateFolder) return "Dossier créé : " + report.intent.folderName;
+    if (type == IntentType::OpenDocuments || type == IntentType::OpenLastFolder) return "Dossier ouvert.";
+    return {};
+}
+
 }  // namespace av

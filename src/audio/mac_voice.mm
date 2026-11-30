@@ -9,6 +9,7 @@
 #include "audio/mac_voice.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <iomanip>
@@ -23,6 +24,16 @@
 #include "audio/wav_file_source.hpp"
 #include "core/text.hpp"
 #include "dsp/vad.hpp"
+
+// Résultat d'une transcription, rempli par le rappel d'Apple Speech (sur le
+// thread principal, car recognizer.queue = mainQueue).
+@interface AVRecognitionResult : NSObject
+@property(nonatomic) BOOL done;
+@property(nonatomic, copy) NSString* text;
+@property(nonatomic, strong) NSError* error;
+@end
+@implementation AVRecognitionResult
+@end
 
 namespace {
 
@@ -88,6 +99,7 @@ public:
         NSError* startError = nil;
         if (![engine_ startAndReturnError:&startError]) {
             [input removeTapOnBus:0];
+            engine_ = nil;
             error = startError.localizedDescription.UTF8String;
             return false;
         }
@@ -99,6 +111,8 @@ public:
         [engine_ stop];
         [engine_.inputNode removeTapOnBus:0];
         engine_ = nil;
+        setRequest(nil);
+        drain();
     }
 
     ~Microphone() { stop(); }
@@ -120,227 +134,327 @@ private:
     SharedAudio shared_;
 };
 
-// Les réponses d'autorisation arrivent sur un autre thread : on les ramène
-// sur le thread principal et on fait tourner la boucle d'événements en attendant.
-bool waitFor(void (^ask)(void (^done)(bool))) {
-    __block bool finished = false;
-    __block bool allowed = false;
-    ask(^(bool ok) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            allowed = ok;
-            finished = true;
-        });
-    });
-    while (!finished) pumpEvents(0.05);
-    return allowed;
-}
-
-bool microphoneAllowed() {
-    return waitFor(^(void (^done)(bool)) {
-        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
-                                 completionHandler:^(BOOL granted) { done(granted); }];
-    });
-}
-
-bool speechAllowed() {
-    return waitFor(^(void (^done)(bool)) {
-        [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus status) {
-            done(status == SFSpeechRecognizerAuthorizationStatusAuthorized);
-        }];
-    });
-}
-
 // Bip de retour (son système ; ce n'est pas une « action », il est joué
 // même en simulation).
 void beep() {
     av::SpawnRunner().run({{"/usr/bin/afplay", "/System/Library/Sounds/Tink.aiff"}, "bip"});
 }
 
-// Attend une phrase et la fait transcrire. La fin de phrase est décidée par
-// notre Endpointer (énergie, testé), pas par Apple : comportement maîtrisé.
-// Renvoie false sur erreur ; `phrase` vide si personne n'a parlé.
-bool listenCommand(Microphone& mic, SFSpeechRecognizer* recognizer, bool onDevice,
-                   const av::dsp::EndpointConfig& endpoint, std::string& phrase) {
-    phrase.clear();
-    SFSpeechAudioBufferRecognitionRequest* request = [SFSpeechAudioBufferRecognitionRequest new];
-    request.requiresOnDeviceRecognition = onDevice;
-    request.shouldReportPartialResults = NO;
-    __block bool done = false;
-    __block NSString* transcript = nil;
-    __block NSError* recognitionError = nil;
-    SFSpeechRecognitionTask* task = [recognizer recognitionTaskWithRequest:request
-        resultHandler:^(SFSpeechRecognitionResult* result, NSError* error) {
-            if (done) return;
-            if (result.isFinal) transcript = result.bestTranscription.formattedString;
-            recognitionError = error;
-            done = result.isFinal || error != nil;
-        }];
-
-    mic.drain();  // on ignore ce qui précède (bip compris)
-    mic.setRequest(request);
-    av::dsp::Endpointer endpointer(endpoint);
-    using State = av::dsp::Endpointer::State;
-    State state = State::Waiting;
-    while (!done && (state == State::Waiting || state == State::Speaking)) {
-        pumpEvents();
-        const auto samples = mic.drain();
-        if (!samples.empty()) state = endpointer.feed(samples.data(), samples.size());
-    }
-    mic.setRequest(nil);
-    [request endAudio];
-    if (state == State::Timeout) {
-        [task cancel];
-        return true;  // silence : phrase vide
-    }
-    const auto deadline = Clock::now() + std::chrono::seconds(5);
-    while (!done && Clock::now() < deadline) pumpEvents();
-    if (!done) {
-        [task cancel];
-        std::cerr << "Délai de transcription dépassé.\n";
-        return false;
-    }
-    if (recognitionError) {
-        // Le moteur Apple signale « aucune parole reconnue » par le code 1110.
-        if (recognitionError.code == 1110) return true;
-        std::cerr << "Transcription : " << recognitionError.localizedDescription.UTF8String << '\n';
-        return false;
-    }
-    if (transcript.length) phrase = transcript.UTF8String;
-    return true;
-}
-
-void speak(av::CommandRunner& feedback, const std::string& sentence) {
-    const auto spoken = feedback.run({{"/usr/bin/say", "-v", av::kVoice, sentence}, "Dire : " + sentence});
-    if (!spoken.ok) std::cerr << spoken.error << '\n';
-}
-
-bool isQuit(const std::string& phrase) {
-    return av::normalize(phrase).find("termine la session") != std::string::npos;
-}
-
-// Exécute la demande et donne un retour vocal court pour les dossiers
-// (les autres actions parlent déjà via le planificateur).
-void execute(av::Assistant& assistant, av::CommandRunner& feedback, const std::string& phrase) {
-    std::cout << "Entendu : « " << phrase << " »\n";
-    const av::Report report = assistant.handle(phrase);
-    for (const auto& line : report.log) std::cout << "  • " << line << '\n';
-    std::string answer;
-    switch (report.intent.type) {
-        case av::IntentType::CreateFolder: answer = "Dossier créé : " + report.intent.folderName; break;
-        case av::IntentType::OpenDocuments:
-        case av::IntentType::OpenLastFolder: answer = "Dossier ouvert."; break;
-        default: break;
-    }
-    if (!report.ok && report.intent.type != av::IntentType::Unknown) answer = "La commande a échoué.";
-    if (!answer.empty()) speak(feedback, answer);
-    std::cout << (report.ok ? "  ✓ fait\n" : "  ✗ non exécuté\n") << std::flush;
-}
-
 }  // namespace
 
 namespace av {
 
-int listenOnMac(Assistant& assistant, CommandRunner& feedback, const VoiceOptions& options) {
-    @autoreleasepool {
-        SFSpeechRecognizer* recognizer =
-            [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:@"fr-FR"]];
-        if (!recognizer) {
-            std::cerr << "Reconnaissance vocale française indisponible.\n";
-            return 3;
-        }
-        const bool onDevice = recognizer.supportsOnDeviceRecognition;
-        if (!onDevice) {
-            if (options.strictLocal) {
-                std::cerr << "La reconnaissance française locale n'est pas installée sur ce Mac.\n"
-                             "Active-la : Réglages Système › Clavier › Dictée, langue Français,\n"
-                             "attends la fin du téléchargement, ou relance sans --local-uniquement.\n";
-                return 3;
-            }
-            std::cout << "⚠ Ressources locales françaises absentes : la transcription de la demande\n"
-                         "  passe par les serveurs d'Apple. « Kenny » reste détecté localement.\n"
-                         "  Pour du 100 % local : Réglages Système › Clavier › Dictée en français.\n";
-        }
-        if (!microphoneAllowed() || !speechAllowed()) {
-            std::cerr << "Accès refusé : Réglages Système › Confidentialité › Microphone et\n"
-                         "Reconnaissance vocale : autorise le Terminal, puis relance.\n";
-            return 3;
-        }
-        recognizer.queue = [NSOperationQueue mainQueue];
+struct VoiceSession::Impl {
+    VoiceOptions options;
+    VoiceStatus status;
+    SFSpeechRecognizer* recognizer = nil;
+    Microphone mic;
+    dsp::Mfcc mfcc;
+    std::unique_ptr<DtwWakeWordDetector> detector;
+    dsp::Endpointer endpointer;
+    dsp::NoiseFloor noise;
+    SFSpeechAudioBufferRecognitionRequest* request = nil;
+    SFSpeechRecognitionTask* task = nil;
+    AVRecognitionResult* result = nil;
+    Clock::time_point deadline;
+    int generation = 0;  // invalide les rappels d'autorisation d'un start() précédent
 
-        // Détecteur acoustique si des modèles existent, sinon repli textuel.
-        dsp::Mfcc mfcc;
-        std::unique_ptr<DtwWakeWordDetector> detector;
+    void fail(std::string message) {
+        stopListening();
+        mic.stop();
+        status.phase = VoicePhase::Error;
+        status.message = std::move(message);
+    }
+
+    void stopListening() {
+        mic.setRequest(nil);
+        if (task) [task cancel];
+        task = nil;
+        request = nil;
+        result = nil;
+    }
+
+    // Appelé quand les deux autorisations sont accordées.
+    void finishStart() {
+        status.acoustic = false;
+        status.templates = 0;
         try {
             WakeWordConfig config;
             config.threshold = loadThreshold(options.modelsDir, config.threshold);
-            detector = std::make_unique<DtwWakeWordDetector>(loadTemplates(options.modelsDir, mfcc), config);
-            std::cout << "Mot d'activation : MFCC + DTW (" << options.modelsDir << ", seuil "
-                      << config.threshold << ").\n";
+            auto templates = loadTemplates(options.modelsDir, mfcc);
+            status.templates = templates.size();
+            status.threshold = config.threshold;
+            detector = std::make_unique<DtwWakeWordDetector>(std::move(templates), config);
+            status.acoustic = true;
         } catch (const std::exception& e) {
-            std::cout << "Pas de modèles utilisables : " << e.what() << "\n"
-                         "Repli : chaque phrase doit commencer par « Kenny ».\n"
-                         "Pour créer tes modèles : ./build/assistant --enregistrer modeles 6 kenny\n";
+            detector.reset();
+            status.message = std::string("Pas de modèles (") + e.what() + ") : repli, commence par « Kenny ».";
         }
-
-        Microphone mic;
         std::string error;
         if (!mic.start(error)) {
-            std::cerr << "Micro : " << error << '\n';
-            return 3;
+            fail("Micro : " + error);
+            return;
         }
-        const dsp::EndpointConfig endpoint;
-        std::cout << "Prêt. Dis « Kenny ? », attends le bip, puis ta demande. "
-                     "« Termine la session » pour quitter.\n" << std::flush;
+        if (status.acoustic) {
+            status.message = "Prêt : dis « Kenny ? »";
+            status.phase = VoicePhase::Sleeping;
+        } else {
+            startListening(false);  // repli : on transcrit tout, VoiceGate filtrera
+        }
+    }
 
-        VoiceGate gate;  // utilisé seulement en repli
+    void startListening(bool withBeep) {
+        stopListening();
+        if (withBeep) beep();
+        mic.drain();  // on ignore ce qui précède (bip compris)
+        request = [SFSpeechAudioBufferRecognitionRequest new];
+        request.requiresOnDeviceRecognition = status.onDevice;
+        request.shouldReportPartialResults = NO;
+        AVRecognitionResult* holder = [AVRecognitionResult new];
+        result = holder;
+        task = [recognizer recognitionTaskWithRequest:request
+            resultHandler:^(SFSpeechRecognitionResult* r, NSError* error) {
+                if (holder.done) return;
+                if (r.isFinal) holder.text = r.bestTranscription.formattedString;
+                holder.error = error;
+                holder.done = r.isFinal || error != nil;
+            }];
+        mic.setRequest(request);
+        endpointer.reset();
+        status.phase = VoicePhase::Listening;
+        if (withBeep || status.acoustic) status.message = "J'écoute ta demande…";
+    }
+
+    void backToSleep(std::string message) {
+        stopListening();
+        if (detector) detector->reset();
+        mic.drain();
+        if (!message.empty()) status.message = std::move(message);
+        if (status.acoustic) status.phase = VoicePhase::Sleeping;
+        else startListening(false);
+    }
+};
+
+VoiceSession::VoiceSession(VoiceOptions options) : impl_(std::make_unique<Impl>()) {
+    impl_->options = std::move(options);
+}
+
+VoiceSession::~VoiceSession() { stop(); }
+
+const VoiceStatus& VoiceSession::status() const { return impl_->status; }
+
+void VoiceSession::start() {
+    Impl& s = *impl_;
+    if (s.status.phase != VoicePhase::Off && s.status.phase != VoicePhase::Error) return;
+    s.recognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:@"fr-FR"]];
+    if (!s.recognizer) {
+        s.fail("Reconnaissance vocale française indisponible.");
+        return;
+    }
+    s.recognizer.queue = [NSOperationQueue mainQueue];
+    s.status.onDevice = s.recognizer.supportsOnDeviceRecognition;
+    if (!s.status.onDevice && s.options.strictLocal) {
+        s.fail("Dictée française locale absente : Réglages › Clavier › Dictée (Français), "
+               "ou relance sans --local-uniquement.");
+        return;
+    }
+    s.status.phase = VoicePhase::Starting;
+    s.status.message = "Autorisations micro et reconnaissance vocale…";
+
+    // Chaîne d'autorisations asynchrone : chaque réponse revient sur le
+    // thread principal ; rien ne bloque l'interface en attendant.
+    const int generation = ++s.generation;
+    Impl* impl = impl_.get();
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL micOk) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (impl->generation != generation || impl->status.phase != VoicePhase::Starting) return;
+            if (!micOk) {
+                impl->fail("Accès au micro refusé : Réglages › Confidentialité › Microphone.");
+                return;
+            }
+            [SFSpeechRecognizer requestAuthorization:^(SFSpeechRecognizerAuthorizationStatus st) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (impl->generation != generation || impl->status.phase != VoicePhase::Starting) return;
+                    if (st != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+                        impl->fail("Reconnaissance vocale refusée : Réglages › Confidentialité › "
+                                   "Reconnaissance vocale.");
+                        return;
+                    }
+                    impl->finishStart();
+                });
+            }];
+        });
+    }];
+}
+
+void VoiceSession::stop() {
+    Impl& s = *impl_;
+    ++s.generation;
+    s.stopListening();
+    s.mic.stop();
+    s.detector.reset();
+    s.status.phase = VoicePhase::Off;
+    s.status.message = "Micro arrêté.";
+    s.status.distance = -1.0f;
+}
+
+void VoiceSession::listenNow() {
+    Impl& s = *impl_;
+    if (s.status.phase == VoicePhase::Sleeping || (!s.status.acoustic && s.status.phase == VoicePhase::Listening)) {
+        s.startListening(true);
+    }
+}
+
+void VoiceSession::resume() {
+    if (impl_->status.phase == VoicePhase::Busy) impl_->backToSleep("");
+}
+
+std::optional<std::string> VoiceSession::poll() {
+    Impl& s = *impl_;
+    using Phase = VoicePhase;
+    if (s.status.phase == Phase::Off || s.status.phase == Phase::Starting || s.status.phase == Phase::Error) {
+        return std::nullopt;
+    }
+    const std::vector<float> samples = s.mic.drain();
+    if (!samples.empty()) {
+        s.status.levelDb = dsp::levelDb(samples.data(), samples.size());
+        // Le bruit de fond n'apprend que hors parole (comme dans le détecteur).
+        if (!s.noise.initialized() || s.status.levelDb < s.noise.value() + 8.0f) s.noise.update(s.status.levelDb);
+        s.status.noiseDb = s.noise.value();
+    }
+
+    switch (s.status.phase) {
+        case Phase::Sleeping:
+            if (!samples.empty() && s.detector) {
+                const bool heard = s.detector->feed(samples.data(), samples.size());
+                // -1 : fenêtre non évaluée (silence, sous le bruit de fond).
+                const float d = s.detector->lastDistance();
+                s.status.distance = std::isfinite(d) ? d : -1.0f;
+                if (heard) {
+                    char text[64];
+                    std::snprintf(text, sizeof text, "« Kenny » détecté (distance %.2f)", s.status.distance);
+                    s.startListening(true);
+                    s.status.message = text;
+                }
+            }
+            return std::nullopt;
+
+        case Phase::Listening: {
+            using State = dsp::Endpointer::State;
+            const State state = samples.empty() ? s.endpointer.state()
+                                                : s.endpointer.feed(samples.data(), samples.size());
+            if (state == State::Timeout) {
+                s.backToSleep(s.status.acoustic ? "Rien entendu, retour en veille." : "");
+            } else if (state == State::Done || (s.result && s.result.done)) {
+                s.mic.setRequest(nil);
+                [s.request endAudio];
+                s.status.phase = Phase::Transcribing;
+                s.status.message = "Transcription…";
+                s.deadline = Clock::now() + std::chrono::seconds(5);
+            }
+            return std::nullopt;
+        }
+
+        case Phase::Transcribing: {
+            if (!s.result.done) {
+                if (Clock::now() > s.deadline) s.backToSleep("Délai de transcription dépassé.");
+                return std::nullopt;
+            }
+            NSError* error = s.result.error;
+            NSString* text = s.result.text;
+            s.stopListening();
+            if (error && error.code != 1110) {  // 1110 : aucune parole reconnue
+                s.backToSleep(std::string("Transcription : ") + error.localizedDescription.UTF8String);
+                return std::nullopt;
+            }
+            if (!text.length) {
+                s.backToSleep(s.status.acoustic ? "Je n'ai pas compris, retour en veille." : "");
+                return std::nullopt;
+            }
+            s.status.phase = Phase::Busy;
+            s.status.message = std::string("Entendu : « ") + text.UTF8String + " »";
+            return std::string(text.UTF8String);
+        }
+
+        default:
+            return std::nullopt;  // Busy : l'audio est ignoré (vidé ci-dessus)
+    }
+}
+
+int listenOnMac(Assistant& assistant, CommandRunner& feedback, const VoiceOptions& options) {
+    @autoreleasepool {
+        VoiceSession session(options);
+        session.start();
+        VoiceGate gate;  // repli sans modèles : le premier mot doit être « Kenny »
+        std::string lastMessage;
         auto lastReport = Clock::now();
+        if (!session.status().onDevice && session.status().phase != VoicePhase::Error) {
+            std::cout << "⚠ Ressources locales françaises absentes : la demande est transcrite par\n"
+                         "  les serveurs d'Apple. « Kenny » reste détecté localement.\n"
+                         "  Pour du 100 % local : Réglages Système › Clavier › Dictée en français.\n";
+        }
         while (true) {
             @autoreleasepool {
-                if (detector) {
-                    pumpEvents();
-                    const auto samples = mic.drain();
-                    if (samples.empty()) continue;
-                    const bool heard = detector->feed(samples.data(), samples.size());
-                    if (options.verbose && Clock::now() - lastReport > std::chrono::seconds(1)) {
-                        lastReport = Clock::now();
-                        std::cout << "  [niveau " << std::fixed << std::setprecision(0)
-                                  << dsp::levelDb(samples.data(), samples.size()) << " dB · distance min "
-                                  << std::setprecision(2) << detector->bestDistance() << "]\n" << std::flush;
-                    }
-                    if (!heard) continue;
-                    std::cout << "Kenny ? Oui… (distance " << std::fixed << std::setprecision(2)
-                              << detector->lastDistance() << ")\n" << std::flush;
-                    beep();
-                    std::string phrase;
-                    if (!listenCommand(mic, recognizer, onDevice, endpoint, phrase)) return 3;
-                    if (phrase.empty()) {
-                        std::cout << "Rien entendu, retour en veille.\n" << std::flush;
-                    } else if (isQuit(phrase)) {
-                        speak(feedback, "À bientôt.");
-                        return 0;
-                    } else {
-                        execute(assistant, feedback, phrase);
-                    }
-                    mic.drain();  // oublie l'audio capté pendant l'action (dont `say`)
-                    detector->reset();
-                } else {
-                    std::string phrase;
-                    if (!listenCommand(mic, recognizer, onDevice, endpoint, phrase)) return 3;
-                    switch (gate.receive(phrase)) {
-                        case VoiceDecision::Quit: speak(feedback, "À bientôt."); return 0;
-                        case VoiceDecision::Ignore: continue;
-                        case VoiceDecision::AwaitCommand:
-                            beep();
-                            std::cout << "J'écoute la demande.\n" << std::flush;
-                            continue;
-                        case VoiceDecision::Execute: execute(assistant, feedback, phrase); break;
-                    }
-                    mic.drain();
+                pumpEvents();
+                const auto phrase = session.poll();
+                const VoiceStatus& st = session.status();
+                if (st.message != lastMessage) {
+                    lastMessage = st.message;
+                    if (!lastMessage.empty()) std::cout << lastMessage << '\n' << std::flush;
                 }
+                if (st.phase == VoicePhase::Error) return 3;
+                if (options.verbose && st.phase == VoicePhase::Sleeping &&
+                    Clock::now() - lastReport > std::chrono::seconds(1)) {
+                    lastReport = Clock::now();
+                    std::cout << "  [niveau " << std::fixed << std::setprecision(0) << st.levelDb
+                              << " dB · bruit " << st.noiseDb << " dB · distance " << std::setprecision(2)
+                              << st.distance << " / seuil " << st.threshold << "]\n" << std::flush;
+                }
+                if (!phrase) continue;
+
+                bool run = true;
+                if (!st.acoustic) {
+                    switch (gate.receive(*phrase)) {
+                        case VoiceDecision::Quit: run = false; break;
+                        case VoiceDecision::Ignore: session.resume(); continue;
+                        case VoiceDecision::AwaitCommand:
+                            session.resume();
+                            session.listenNow();
+                            continue;
+                        case VoiceDecision::Execute: break;
+                    }
+                }
+                if (!run || normalize(*phrase).find("termine la session") != std::string::npos) {
+                    feedback.run({{"/usr/bin/say", "-v", kVoice, "À bientôt."}, "Dire : À bientôt."});
+                    return 0;
+                }
+                const Report report = assistant.handle(*phrase);
+                for (const auto& line : report.log) std::cout << "  • " << line << '\n';
+                const std::string answer = spokenFeedback(report);
+                if (!answer.empty()) feedback.run({{"/usr/bin/say", "-v", kVoice, answer}, "Dire : " + answer});
+                std::cout << (report.ok ? "  ✓ fait\n" : "  ✗ non exécuté\n") << std::flush;
+                session.resume();
             }
         }
     }
 }
+
+namespace {
+
+bool microphoneAllowedBlocking() {
+    __block bool finished = false;
+    __block bool allowed = false;
+    [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            allowed = granted;
+            finished = true;
+        });
+    }];
+    while (!finished) pumpEvents(0.05);
+    return allowed;
+}
+
+}  // namespace
 
 int recordOnMac(const std::string& directory, int count, const std::string& prefix) {
     @autoreleasepool {
@@ -351,7 +465,7 @@ int recordOnMac(const std::string& directory, int count, const std::string& pref
             std::cerr << "Impossible de créer " << directory << " : " << ec.message() << '\n';
             return 3;
         }
-        if (!microphoneAllowed()) {
+        if (!microphoneAllowedBlocking()) {
             std::cerr << "Accès au micro refusé (Réglages › Confidentialité › Microphone).\n";
             return 3;
         }
